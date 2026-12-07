@@ -88,6 +88,16 @@ function parseTimeCell(cell) {
   return null;
 }
 
+/** Notes separated by semicolons ("Bring water; wear shoes") become one bullet per line. */
+function bulletNotes(cell) {
+  return cell
+    .split(';')
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .map((n) => `• ${n}`)
+    .join('\n');
+}
+
 /** One task line: "time | task | notes | deadline DATE" (notes and deadline optional). */
 function parseTaskLine(line) {
   const cells = line.split('|').map((c) => c.trim());
@@ -110,7 +120,7 @@ function parseTaskLine(line) {
       if (!isRealDate(m[1])) return { error: `The deadline "${m[1]}" must be a date like 2026-11-25.` };
       deadline = m[1];
     } else {
-      notes = cell;
+      notes = bulletNotes(cell);
     }
   }
   return {

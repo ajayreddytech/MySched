@@ -635,6 +635,7 @@ select {
   border-radius: 10px;
 }
 .ai-help .ghost { justify-self: start; }
+.ai-help summary .icon-btn { margin-left: 10px; vertical-align: middle; }
 
 /* Listening bar */
 .listening {

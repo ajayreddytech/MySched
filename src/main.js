@@ -69,6 +69,7 @@ const listeningText = $('#listening-text');
 const SpeechAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 const MIC_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>`;
+const COPY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1Zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11v14Z"/></svg>`;
 
 // Must be declared before the boot code below, which calls render().
 
@@ -877,10 +878,9 @@ function renderCapture() {
       <textarea id="cap-text" rows="6" spellcheck="false" placeholder="Speak or type your changes, or paste the schedule from an AI.">${esc(c.text)}</textarea>
       <div id="cap-preview">${previewHTML()}</div>
       <details class="ai-help">
-        <summary>Ask an AI for this format</summary>
+        <summary>Ask an AI for this format<button type="button" class="icon-btn small" data-action="capture-copy-ai" aria-label="Copy instructions" title="Copy instructions">${COPY_ICON}</button></summary>
         <p class="muted">Copy these instructions, give them to an AI with your request, then paste its answer above.</p>
         <pre>${esc(aiInstructions(new Date()))}</pre>
-        <button type="button" class="ghost small" data-action="capture-copy-ai">Copy instructions</button>
       </details>
       <div class="capture-row">
         <button class="ghost${listening ? ' recording' : ''}" data-action="capture-mic" aria-pressed="${listening}">
@@ -1313,7 +1313,10 @@ const handlers = {
   'capture-build': () => buildFromCapture(),
   'capture-cancel': () => captureDialog.close(),
   'capture-save': () => saveCheckedSchedule(),
-  'capture-copy-ai': () => copyAiInstructions(),
+  'capture-copy-ai': (el, e) => {
+    e.preventDefault(); // the button sits inside the summary, so keep it from also opening or closing the details
+    copyAiInstructions();
+  },
   'rv-cancel': () => dialog.close(),
   'rv-submit': () => submitDraft(),
 };
