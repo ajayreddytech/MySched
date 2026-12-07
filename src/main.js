@@ -20,6 +20,7 @@ import {
   deleteDayOverride,
 } from './firebase.js';
 import { parseSpeech } from './lib/parser.js';
+import { formatNotes } from './lib/text.js';
 import { parseStructured, looksStructured, describeWrites, aiInstructions } from './lib/plan.js';
 import {
   resolveDay,
@@ -28,6 +29,7 @@ import {
   findOverlaps,
   pickItem,
   pickPriorities,
+  PRIORITY_RULE,
   mergeDayDoc,
   pickChange,
   scheduleVersionFor,
@@ -309,8 +311,8 @@ function renderMain() {
   const day = resolveDay(baseFor(state.viewDate), state.dayDoc, basePriorities(state.viewDate));
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  app.innerHTML = navHTML(day) + timelineHTML(day.items, isToday(state.viewDate), nowMin)
-    + prioritiesHTML(day.priorities);
+  app.innerHTML = navHTML(day) + prioritiesHTML(day.priorities)
+    + timelineHTML(day.items, isToday(state.viewDate), nowMin);
 }
 
 /* ---------- In-place editor: all days, a group of days, one weekday, or one specific day ---------- */
@@ -530,9 +532,9 @@ function prioritiesEditHTML(priorities) {
     <section class="schedule-edit panel priorities-edit" aria-label="Day priorities">
       <header class="schedule-edit-head">
         <h2>Day priorities</h2>
-        <p class="muted">The prime targets for the day, as a bullet list. Put each on its own line, or separate them with semicolons.</p>
+        <p class="muted">The prime targets for the day, as a bullet list. Put each on its own line, or separate them with semicolons. Put <code>---</code> where you want a separator line.</p>
       </header>
-      <textarea rows="3" data-f="priorities" placeholder="Finish the report; call Sam; gym" aria-label="Day priorities">${esc(priorities)}</textarea>
+      <textarea rows="4" data-f="priorities" placeholder="Finish the report; ---; call Sam; gym" aria-label="Day priorities">${esc(priorities)}</textarea>
     </section>`;
 }
 
@@ -733,14 +735,30 @@ function notesHTML(text) {
     .join('')}</ul>`;
 }
 
-/** The day's priorities, shown as a bullet list at the end of the day's schedule. */
+/** Priorities as a bullet list; a "---" line becomes a separator line at that spot. */
+function prioritiesListHTML(text) {
+  return `<ul class="notes-list">${text
+    .split('\n')
+    .map((l) => (l === PRIORITY_RULE
+      ? '<li class="rule" aria-hidden="true"></li>'
+      : `<li>${esc(l.replace(/^•\s?/, ''))}</li>`))
+    .join('')}</ul>`;
+}
+
+/**
+ * The day's priorities, above the schedule. One row on the timeline grid: a filled "Day priorities" box in the
+ * times column, and the bullet list in a card the same width as the task cards.
+ */
 function prioritiesHTML(text) {
   if (!text) return '';
   return `
-    <section class="panel priorities" aria-label="Day priorities">
-      <p class="eyebrow">Day priorities</p>
-      ${notesHTML(text)}
-    </section>`;
+    <div class="timeline priorities-row" aria-label="Day priorities">
+      <div class="slot priorities-slot">
+        <div class="priorities-label">Day Priorities</div>
+        <div class="priorities-gap" aria-hidden="true"></div>
+        <article class="task priorities-card">${prioritiesListHTML(formatNotes(text))}</article>
+      </div>
+    </div>`;
 }
 
 const STATUS_TAG = {

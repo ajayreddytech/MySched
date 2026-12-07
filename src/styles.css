@@ -466,6 +466,62 @@ button { font: inherit; }
 }
 .notes-list li.plain { padding-left: 0; margin-top: 2px; }
 .notes-list li.plain::before { content: none; }
+
+/* Day priorities: sits above the timeline on the same grid, so its box matches the times column
+   and its card matches the task cards. */
+/* Space below the priorities, before the schedule. The line runs through that space, so it still connects them. */
+.priorities-row { margin-top: 18px; padding-bottom: 28px; }
+.priorities-slot { align-items: stretch; }
+/* The line starts at the top of the priorities box and runs down through the schedule. */
+.priorities-gap { position: relative; }
+.priorities-gap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -28px;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, var(--mint), var(--water) 60%, transparent);
+  border-radius: 2px;
+}
+.priorities-row + .timeline { margin-top: 0; }
+/* The line fades back in at the first task, so the join has no hard edge. */
+.priorities-row + .timeline .slot:first-child .spine::before {
+  top: 0;
+  background: linear-gradient(180deg, transparent, var(--water) 45%, var(--mint));
+}
+/* A narrow box beside the line, as tall as the row, with the words written vertically. */
+.priorities-label {
+  align-self: stretch;
+  justify-self: end;
+  width: 58px;
+  margin-right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 6px;
+  border-radius: 10px;
+  background: var(--mint);
+  color: #04190f;
+  font-weight: 800;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  writing-mode: vertical-rl;
+  /* Turned over, so the words read from the bottom up. */
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+/* No margin, so the card and the label are always the same height, and both follow the list's length. */
+.priorities-card { border-color: var(--mint); margin: 0; }
+/* A separator line where the priorities have "---". */
+.notes-list li.rule {
+  height: 0;
+  margin: 8px 0;
+  padding: 0;
+  border-top: 1px solid var(--panel-line);
+}
+.notes-list li.rule::before { content: none; }
 .edit-card textarea, .row textarea { min-height: 44px; resize: vertical; }
 .slot.now .task {
   border-color: var(--sun);
@@ -828,6 +884,7 @@ fieldset.apply legend { padding: 0 6px; font-weight: 700; color: var(--mint); }
   .time { padding-right: 8px; }
   .time .from { font-size: 1rem; }
   .time .to { font-size: 0.85rem; }
+  .priorities-label { width: 46px; margin-right: 8px; padding: 8px 4px; font-size: 0.8rem; }
   .task { padding: 12px; }
   .day-nav { grid-template-columns: auto 1fr auto; gap: 8px; }
   .day-nav .nav-actions { grid-column: 1 / -1; }

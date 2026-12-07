@@ -41,16 +41,22 @@ export function pickChange(c) {
   return { op: c.op === 'remove' ? 'remove' : 'set', ...pickItem(c) };
 }
 
+/** A line of three or more dashes in the priorities is a separator line, not a bullet. */
+export const PRIORITY_RULE = '---';
+
 /**
  * Day priorities as typed or pasted: separated by semicolons or new lines, each becomes one bullet.
- * Returns "• One\n• Two", or '' when there are none.
+ * A "---" becomes a separator line at that spot.
+ * Returns "• One\n---\n• Two", or '' when there are none.
  */
 export function pickPriorities(raw) {
   const lines = String(raw ?? '')
     .split(/[;\n]/)
-    .map((l) => l.trim().replace(/^[-*•]\s*/, '').trim())
-    .filter(Boolean);
-  return formatNotes(lines.map((l) => `• ${l}`).join('\n'));
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => (/^-{3,}$/.test(l) ? PRIORITY_RULE : `• ${l.replace(/^[-*•]\s*/, '').trim()}`))
+    .filter((l) => l !== '• ');
+  return formatNotes(lines.join('\n'));
 }
 
 export function sortItems(items) {

@@ -241,7 +241,7 @@ export function aiInstructions(today = new Date()) {
     'Optional, only with Days: ',
     'From: 2026-11-24            (the schedule starts on this date. Leave it out to start today)',
     '',
-    'Optional: the day\'s prime targets, shown as a bullet list. Separate them with semicolons:',
+    'Optional: the day\'s prime targets, shown as a bullet list. Separate them with semicolons. Write --- where a separator line should go:',
     'Priorities: Finish report; Call Sam; Gym',
     '',
     'Then one line per task, with | between the parts:',

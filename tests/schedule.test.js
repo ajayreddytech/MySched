@@ -134,3 +134,8 @@ test('the dated version in force also gives its priorities', () => {
   assert.equal(versionFor(versions, 1, '2026-11-25').priorities, '• New');
   assert.equal(versionFor(versions, 2, '2026-11-25'), null);
 });
+
+test('a line of dashes in the priorities is a separator line where it is written', () => {
+  assert.equal(pickPriorities('Finish report; ---; Call Sam\n----\nGym'), '• Finish Report\n---\n• Call Sam\n---\n• Gym');
+  assert.equal(pickPriorities('---'), '---');
+});
