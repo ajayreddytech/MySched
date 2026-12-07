@@ -1,11 +1,13 @@
 // Pure schedule logic: how a day's custom changes sit on top of the standard schedule.
 //
 // Standard schedule: an array of { start, end, title, description } (every day).
+// Day priorities: the day's prime targets, one bullet per line ("• Finish report\n• Gym"), or ''.
 // Day document (users/{uid}/days/{YYYY-MM-DD}) is one of:
-//   { mode: 'patch', changes: [{ op: 'set' | 'remove', start, end, title, description }] }
+//   { mode: 'patch', changes: [{ op: 'set' | 'remove', start, end, title, description }], priorities? }
 //       -> the standard schedule with only these times changed.
-//   { mode: 'full',  items: [{ start, end, title, description }] }
+//   { mode: 'full',  items: [{ start, end, title, description }], priorities? }
 //       -> this whole day is replaced.
+// A day without priorities uses its weekday's priorities.
 
 import { toMinutes, isValidDateKey } from './time.js';
 import { formatNotes, toTitleCase } from './text.js';
@@ -39,6 +41,18 @@ export function pickChange(c) {
   return { op: c.op === 'remove' ? 'remove' : 'set', ...pickItem(c) };
 }
 
+/**
+ * Day priorities as typed or pasted: separated by semicolons or new lines, each becomes one bullet.
+ * Returns "• One\n• Two", or '' when there are none.
+ */
+export function pickPriorities(raw) {
+  const lines = String(raw ?? '')
+    .split(/[;\n]/)
+    .map((l) => l.trim().replace(/^[-*•]\s*/, '').trim())
+    .filter(Boolean);
+  return formatNotes(lines.map((l) => `• ${l}`).join('\n'));
+}
+
 export function sortItems(items) {
   return [...items].sort(
     (a, b) => toMinutes(a.start) - toMinutes(b.start) || toMinutes(a.end) - toMinutes(b.end),
@@ -62,28 +76,39 @@ export function applyChanges(base, changes) {
 }
 
 /**
- * The weekday schedule in force on a date (key 'YYYY-MM-DD') for one weekday (0 = Sunday).
- * versions: [{ dow, from: 'YYYY-MM-DD', items }]. The latest version starting on or before the date wins,
+ * The dated weekday version in force on a date (key 'YYYY-MM-DD') for one weekday (0 = Sunday).
+ * versions: [{ dow, from: 'YYYY-MM-DD', items, priorities }]. The latest version starting on or before the date wins,
  * so changes saved on one day apply from that day on and never rewrite earlier days.
  * Returns null when no version applies yet.
  */
-export function scheduleVersionFor(versions, dow, key) {
+export function versionFor(versions, dow, key) {
   let best = null;
   for (const v of versions) {
     if (v.dow === dow && v.from <= key && (!best || v.from > best.from)) best = v;
   }
-  return best ? best.items : null;
+  return best;
 }
 
-/** The schedule to show for one day, with a status on each item for display. */
-export function resolveDay(standard, dayDoc) {
+/** The schedule items in force on a date for one weekday, or null when no version applies yet. */
+export function scheduleVersionFor(versions, dow, key) {
+  const v = versionFor(versions, dow, key);
+  return v ? v.items : null;
+}
+
+/**
+ * The schedule to show for one day, with a status on each item for display.
+ * basePriorities: the weekday's priorities, used when the day has none of its own.
+ */
+export function resolveDay(standard, dayDoc, basePriorities = '') {
   const base = sortItems(standard.map(pickItem));
+  const priorities = dayDoc?.priorities ?? basePriorities;
   if (!dayDoc) {
-    return { custom: false, items: base.map((i) => ({ ...i, status: 'standard' })) };
+    return { custom: false, priorities, items: base.map((i) => ({ ...i, status: 'standard' })) };
   }
   if (dayDoc.mode === 'full') {
     return {
       custom: true,
+      priorities,
       items: sortItems((dayDoc.items || []).map(pickItem)).map((i) => ({ ...i, status: 'custom' })),
     };
   }
@@ -93,28 +118,31 @@ export function resolveDay(standard, dayDoc) {
     ...i,
     status: !touched.has(i.start) ? 'standard' : standardStarts.has(i.start) ? 'changed' : 'new',
   }));
-  return { custom: true, items };
+  return { custom: true, priorities, items };
 }
 
 /**
  * Builds the new day document from what the user just submitted.
  * mode: 'day-patch' (change only these times) or 'day-full' (replace the whole day).
+ * The day's priorities are kept as they were.
  */
 export function mergeDayDoc(existing, mode, rows) {
+  const keep = existing?.priorities !== undefined ? { priorities: existing.priorities } : {};
   if (mode === 'day-full') {
     return {
       mode: 'full',
       items: sortItems(rows.filter((r) => r.op !== 'remove').map(pickItem)),
+      ...keep,
     };
   }
   const changes = rows.map(pickChange);
   if (existing?.mode === 'full') {
-    return { mode: 'full', items: applyChanges(existing.items || [], changes) };
+    return { mode: 'full', items: applyChanges(existing.items || [], changes), ...keep };
   }
   // Keep earlier changes for this day; a new change at the same start time replaces the old one.
   const byStart = new Map((existing?.changes || []).map((c) => [c.start, c]));
   for (const c of changes) byStart.set(c.start, c);
-  return { mode: 'patch', changes: [...byStart.values()] };
+  return { mode: 'patch', changes: [...byStart.values()], ...keep };
 }
 
 /**

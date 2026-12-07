@@ -141,3 +141,21 @@ test('AI instructions include today and the format', () => {
   const example = text.split('Example:\n')[1].split('\n\n')[0];
   assert.deepEqual(parseStructured(example, TODAY).errors, []);
 });
+
+test('a Priorities line is read as bullets, with semicolons or new lines', () => {
+  const r = parseStructured('Days: Monday\nPriorities: Finish report; Call Sam\n09:00-10:00 | Gym', TODAY);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.writes[0].priorities, '• Finish Report\n• Call Sam');
+});
+
+test('without a Priorities line the writes carry no priorities, so the saved ones stay', () => {
+  const r = parseStructured('Dates: 2026-11-24\n09:00-10:00 | Gym', TODAY);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.writes[0].priorities, undefined);
+});
+
+test('AI instructions ask for priorities, and the example includes them', () => {
+  const text = aiInstructions(TODAY);
+  assert.ok(text.includes('Priorities: Finish report; Call Sam; Gym'));
+  assert.ok(text.includes('bullet list'));
+});

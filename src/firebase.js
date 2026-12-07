@@ -103,10 +103,10 @@ export function watchWeeklyVersions(uid, onData, onError) {
   );
 }
 
-/** Saves one weekday's schedule from the given date key ('YYYY-MM-DD') onwards. */
-export function saveWeekdayVersion(uid, dow, from, items) {
+/** Saves one weekday's schedule and its priorities from the given date key ('YYYY-MM-DD') onwards. */
+export function saveWeekdayVersion(uid, dow, from, items, priorities = '') {
   return setDoc(doc(db, 'users', uid, 'weekly', `${dow}_${from}`), {
-    dow, from, items, updatedAt: serverTimestamp(),
+    dow, from, items, priorities, updatedAt: serverTimestamp(),
   });
 }
 
@@ -188,9 +188,9 @@ export async function loadDay(uid, key) {
   return snap.exists() ? snap.data() : null;
 }
 
-/** Replaces one whole day with the given list (used by the in-place editor). */
-export function saveDayFull(uid, key, items) {
-  return setDoc(dayRef(uid, key), { mode: 'full', items, updatedAt: serverTimestamp() });
+/** Replaces one whole day with the given list and priorities (used by the in-place editor). */
+export function saveDayFull(uid, key, items, priorities) {
+  return setDoc(dayRef(uid, key), { mode: 'full', items, priorities, updatedAt: serverTimestamp() });
 }
 
 export function deleteDayOverride(uid, key) {

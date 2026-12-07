@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDay, mergeDayDoc, findOverlaps, scheduleVersionFor } from '../src/lib/schedule.js';
+import { resolveDay, mergeDayDoc, findOverlaps, scheduleVersionFor, pickPriorities, versionFor } from '../src/lib/schedule.js';
 
 const standard = [
   { start: '09:00', end: '10:00', title: 'Gym', description: '' },
@@ -99,4 +99,38 @@ test('a deadline is kept when it is a valid date and dropped when empty', async 
   assert.equal('deadline' in pickItem({ ...base, deadline: '' }), false);
   assert.equal('deadline' in pickItem(base), false);
   assert.equal('deadline' in pickItem({ ...base, deadline: 'soon' }), false);
+});
+
+test('priorities: semicolons and new lines both become bullet lines', () => {
+  assert.equal(pickPriorities('Finish report; Call Sam;\nGym'), '• Finish Report\n• Call Sam\n• Gym');
+  assert.equal(pickPriorities('• one\n- two'), '• One\n• Two');
+  assert.equal(pickPriorities('   '), '');
+});
+
+test('a day without its own priorities uses its weekday priorities', () => {
+  assert.equal(resolveDay(standard, null, '• Gym').priorities, '• Gym');
+  assert.equal(resolveDay(standard, { mode: 'patch', changes: [] }, '• Gym').priorities, '• Gym');
+});
+
+test('a day with its own priorities keeps them, even when empty', () => {
+  assert.equal(resolveDay(standard, { mode: 'full', items: [], priorities: '• Rest' }, '• Gym').priorities, '• Rest');
+  assert.equal(resolveDay(standard, { mode: 'full', items: [], priorities: '' }, '• Gym').priorities, '');
+});
+
+test('merging changes keeps the day priorities', () => {
+  const existing = { mode: 'patch', changes: [], priorities: '• Rest' };
+  assert.equal(mergeDayDoc(existing, 'day-patch', []).priorities, '• Rest');
+  assert.equal(mergeDayDoc(existing, 'day-full', []).priorities, '• Rest');
+  assert.equal(mergeDayDoc({ mode: 'full', items: [], priorities: '• A' }, 'day-patch', []).priorities, '• A');
+  assert.equal('priorities' in mergeDayDoc(null, 'day-patch', []), false);
+});
+
+test('the dated version in force also gives its priorities', () => {
+  const versions = [
+    { dow: 1, from: '2026-11-01', items: [], priorities: '• Old' },
+    { dow: 1, from: '2026-11-20', items: [], priorities: '• New' },
+  ];
+  assert.equal(versionFor(versions, 1, '2026-11-19').priorities, '• Old');
+  assert.equal(versionFor(versions, 1, '2026-11-25').priorities, '• New');
+  assert.equal(versionFor(versions, 2, '2026-11-25'), null);
 });

@@ -27,9 +27,11 @@ import {
   sortItems,
   findOverlaps,
   pickItem,
+  pickPriorities,
   mergeDayDoc,
   pickChange,
   scheduleVersionFor,
+  versionFor,
   WEEKDAY_GROUPS,
   WEEKDAY_NAMES,
 } from './lib/schedule.js';
@@ -218,6 +220,14 @@ function baseFor(date) {
   return weekdaySchedule(date.getDay(), date);
 }
 
+/** The day priorities of a weekday on a date (its dated version's; '' when none). */
+function weekdayPriorities(dow, date = startOfDay()) {
+  return versionFor(state.versions || [], dow, dateKey(date))?.priorities ?? '';
+}
+
+/** The priorities a date starts from when it has no day priorities of its own. */
+const basePriorities = (date) => weekdayPriorities(date.getDay(), date);
+
 function scheduleLoading() {
   return state.standard === null || state.weekend === undefined
     || state.saturday === undefined || state.sunday === undefined || state.dayDoc === undefined
@@ -296,10 +306,11 @@ function renderMain() {
     app.innerHTML = navHTML(null) + `<div class="panel center empty">No data is available.</div>`;
     return;
   }
-  const day = resolveDay(baseFor(state.viewDate), state.dayDoc);
+  const day = resolveDay(baseFor(state.viewDate), state.dayDoc, basePriorities(state.viewDate));
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  app.innerHTML = navHTML(day) + timelineHTML(day.items, isToday(state.viewDate), nowMin);
+  app.innerHTML = navHTML(day) + timelineHTML(day.items, isToday(state.viewDate), nowMin)
+    + prioritiesHTML(day.priorities);
 }
 
 /* ---------- In-place editor: all days, a group of days, one weekday, or one specific day ---------- */
@@ -307,8 +318,9 @@ function renderMain() {
 // state.edit = { kind, date: 'YYYY-MM-DD', drafts, loading }
 // kind: 'all' | 'weekdays' | 'weekends' (groups in WEEKDAY_GROUPS), 'dow:N' (one weekday, N = 0 Sunday … 6 Saturday),
 // or 'day' (the specific date in e.date).
-// A draft = { items, original, when, pickDate, pickMonth }: original is the normalised starting list, used to tell
-// what changed; when is the chosen start option (see whenOptions) and pickDate / pickMonth hold its date or month.
+// A draft = { items, priorities, original, when, pickDate, pickMonth }: original is the normalised starting tasks and
+// priorities, used to tell what changed; when is the chosen start option (see whenOptions) and pickDate / pickMonth
+// hold its date or month.
 
 const DOW_KINDS = WEEKDAY_NAMES.map((_, dow) => `dow:${dow}`);
 // Monday first, as people usually read a week.
@@ -329,10 +341,14 @@ function kindDays(kind) {
 
 const draftKey = (e) => (e.kind === 'day' ? `day:${e.date}` : e.kind);
 const currentDraft = () => (state.edit ? state.edit.drafts[draftKey(state.edit)] : null);
-const normItems = (items) => JSON.stringify(sortItems(items.map(pickItem)));
-const makeDraft = (items, isDay = false) => ({
+const normDraft = (items, priorities) => JSON.stringify({
+  items: sortItems(items.map(pickItem)),
+  priorities: pickPriorities(priorities),
+});
+const makeDraft = (items, isDay = false, priorities = '') => ({
   items,
-  original: normItems(items),
+  priorities,
+  original: normDraft(items, priorities),
   when: isDay ? 'once' : 'today',
   pickDate: todayKey(),
   pickMonth: todayKey().slice(0, 7),
@@ -350,6 +366,9 @@ function setDraftOption(patch) {
 function startingItems(kind) {
   return weekdaySchedule(kindDays(kind)[0]);
 }
+
+/** The priorities a weekly kind starts from: its first weekday's priorities. */
+const startingPriorities = (kind) => weekdayPriorities(kindDays(kind)[0]);
 
 function renderMenuEditLabel() {
   const label = $('#menu-edit-label');
@@ -381,7 +400,7 @@ function ensureDraft() {
   if (e.kind === 'day') {
     loadDayDraft(e, key);
   } else {
-    e.drafts[key] = makeDraft(startingItems(e.kind).map(pickItem));
+    e.drafts[key] = makeDraft(startingItems(e.kind).map(pickItem), false, startingPriorities(e.kind));
   }
 }
 
@@ -460,8 +479,9 @@ async function loadDayDraft(e, key) {
   try {
     const dayDoc = await loadDay(state.user.uid, e.date);
     if (state.edit !== e) return; // editor was closed meanwhile
-    const day = resolveDay(baseFor(parseDateKey(e.date)), dayDoc);
-    e.drafts[key] = makeDraft(day.items.map(pickItem), true);
+    const date = parseDateKey(e.date);
+    const day = resolveDay(baseFor(date), dayDoc, basePriorities(date));
+    e.drafts[key] = makeDraft(day.items.map(pickItem), true, day.priorities);
   } catch (err) {
     fail(err);
   } finally {
@@ -504,6 +524,18 @@ function scheduleEditorHTML(title, items) {
     </section>`;
 }
 
+/** The day priorities box in the editor: one bullet per line (semicolons also separate them). */
+function prioritiesEditHTML(priorities) {
+  return `
+    <section class="schedule-edit panel priorities-edit" aria-label="Day priorities">
+      <header class="schedule-edit-head">
+        <h2>Day priorities</h2>
+        <p class="muted">The prime targets for the day, as a bullet list. Put each on its own line, or separate them with semicolons.</p>
+      </header>
+      <textarea rows="3" data-f="priorities" placeholder="Finish the report; call Sam; gym" aria-label="Day priorities">${esc(priorities)}</textarea>
+    </section>`;
+}
+
 /** The start-option cards for the open draft: a radio for each option, with its date or month picker when chosen. */
 function whenHTML(e, d) {
   const start = startKeyFor(draftKey(e), d);
@@ -542,7 +574,7 @@ function editorHTML(e) {
     body = `<p class="panel center empty">Loading…</p>`;
   } else {
     const title = isDay ? `Specific day: ${formatDayLong(parseDateKey(e.date))}` : KIND_LABEL[e.kind];
-    body = scheduleEditorHTML(title, draft.items);
+    body = scheduleEditorHTML(title, draft.items) + prioritiesEditHTML(draft.priorities);
   }
   return `
     <section class="editor-bar panel">
@@ -591,7 +623,7 @@ async function saveEdit() {
   if (!e || state.busy) return;
   if (e.loading) return toast('Still loading that day…');
   // Only schedules that were actually changed are saved.
-  const changed = Object.entries(e.drafts).filter(([, d]) => normItems(d.items) !== d.original);
+  const changed = Object.entries(e.drafts).filter(([, d]) => normDraft(d.items, d.priorities) !== d.original);
   if (!changed.length) {
     state.edit = null;
     render();
@@ -612,13 +644,14 @@ async function saveEdit() {
     const uid = state.user.uid;
     for (const [key, d] of changed) {
       const items = sortItems(d.items.map(pickItem));
+      const priorities = pickPriorities(d.priorities);
       if (isOnceDay(key, d)) {
-        await saveDayFull(uid, key.slice(4), items);
+        await saveDayFull(uid, key.slice(4), items, priorities);
         continue;
       }
       // Weekly versions: a whole group or one weekday, or (for a specific day) that day's weekday.
       const days = key.startsWith('day:') ? [parseDateKey(key.slice(4)).getDay()] : kindDays(key);
-      for (const dow of days) await saveWeekdayVersion(uid, dow, startKeyFor(key, d), items);
+      for (const dow of days) await saveWeekdayVersion(uid, dow, startKeyFor(key, d), items, priorities);
     }
     state.edit = null;
     render();
@@ -698,6 +731,16 @@ function notesHTML(text) {
       ? `<li>${esc(l.slice(2))}</li>`
       : `<li class="plain">${esc(l)}</li>`))
     .join('')}</ul>`;
+}
+
+/** The day's priorities, shown as a bullet list at the end of the day's schedule. */
+function prioritiesHTML(text) {
+  if (!text) return '';
+  return `
+    <section class="panel priorities" aria-label="Day priorities">
+      <p class="eyebrow">Day priorities</p>
+      ${notesHTML(text)}
+    </section>`;
 }
 
 const STATUS_TAG = {
@@ -971,9 +1014,14 @@ async function saveCheckedSchedule() {
     const uid = state.user.uid;
     for (const w of p.writes) {
       if (w.type === 'day') {
-        await saveDayFull(uid, w.date, w.items);
+        // Without a Priorities: line, the date keeps the priorities it has now.
+        const priorities = w.priorities ?? (await currentDay(w.date)).priorities;
+        await saveDayFull(uid, w.date, w.items, priorities);
       } else {
-        for (const dow of w.dows) await saveWeekdayVersion(uid, dow, w.from, w.items);
+        for (const dow of w.dows) {
+          const priorities = w.priorities ?? weekdayPriorities(dow, parseDateKey(w.from));
+          await saveWeekdayVersion(uid, dow, w.from, w.items, priorities);
+        }
       }
     }
     captureDialog.close();
@@ -1035,12 +1083,13 @@ function respeak() {
 /** Modes that change a standard schedule (every weekday or every weekend day), not one date. */
 const isStandardMode = (mode) => ['standard', 'saturday', 'sunday'].includes(mode);
 
-/** The schedule a date has now: its specific-day changes on top of its weekday schedule. */
-async function currentDaySchedule(date) {
+/** A date as it is now: its schedule and priorities, with its specific-day changes on top of its weekday. */
+async function currentDay(date) {
   const dayDoc = date === dateKey(state.viewDate) && state.dayDoc !== undefined
     ? state.dayDoc
     : await loadDay(state.user.uid, date);
-  return resolveDay(baseFor(parseDateKey(date)), dayDoc).items;
+  const day = parseDateKey(date);
+  return resolveDay(baseFor(day), dayDoc, basePriorities(day));
 }
 
 const toRow = ({ op, start, end, title, description, deadline }) => ({ op, start, end, title, description, deadline });
@@ -1050,7 +1099,7 @@ async function draftFromText(transcript) {
   const parsed = parseSpeech(transcript, { today: new Date(), viewDate: state.viewDate });
   if (parsed.modify) {
     const date = parsed.date || dateKey(state.viewDate);
-    const merged = applyChanges(await currentDaySchedule(date), parsed.items);
+    const merged = applyChanges((await currentDay(date)).items, parsed.items);
     return {
       mode: 'day-full',
       date,
@@ -1214,8 +1263,10 @@ function refreshWarnings() {
   if (box && state.draft) box.innerHTML = warningsHTML(state.draft);
 }
 
-/** Saves one schedule for each of the given weekdays, from today on. */
-const saveWeekdays = (uid, days, items) => Promise.all(days.map((dow) => saveWeekdayVersion(uid, dow, todayKey(), items)));
+/** Saves one schedule for each of the given weekdays, from today on. Their priorities stay as they are. */
+const saveWeekdays = (uid, days, items) => Promise.all(
+  days.map((dow) => saveWeekdayVersion(uid, dow, todayKey(), items, weekdayPriorities(dow))),
+);
 
 async function submitDraft() {
   const d = state.draft;
@@ -1387,7 +1438,9 @@ app.addEventListener('input', (e) => {
   const t = e.target;
   if (!state.edit || !t.dataset.f) return;
   const d = currentDraft();
-  if (d) setItemField(d.items[Number(t.dataset.idx)], t.dataset.f, t.value);
+  if (!d) return;
+  if (t.dataset.f === 'priorities') d.priorities = t.value;
+  else setItemField(d.items[Number(t.dataset.idx)], t.dataset.f, t.value);
 });
 
 /** Sets a field; for a start-only task (end equal to start) the end follows the start. */
