@@ -54,7 +54,7 @@ From: 2026-11-23
   ]);
   assert.equal(w.items[1].deadline, '2026-11-27');
   assert.equal('deadline' in w.items[0], false);
-  assert.equal(w.items[0].description, '• Bring Water'); // notes are bullet points, formatted the same way as the rest of the app
+  assert.equal(w.items[0].description, 'Bring Water'); // notes are plain lines, with no bullet mark
 });
 
 test('notes separated by semicolons become one bullet per line', () => {
@@ -63,7 +63,7 @@ Days: Monday
 06:00-07:00 | Gym | bring water; wear shoes ; towel
 `, TODAY);
   assert.deepEqual(r.errors, []);
-  assert.equal(r.writes[0].items[0].description, '• Bring Water\n• Wear Shoes\n• Towel');
+  assert.equal(r.writes[0].items[0].description, 'Bring Water\nWear Shoes\nTowel');
 });
 
 test('specific dates replace each whole day; duplicates are saved once', () => {

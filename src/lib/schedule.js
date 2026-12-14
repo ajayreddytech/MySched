@@ -30,7 +30,8 @@ export function pickItem(i) {
     start: i.start,
     end: i.end || i.start,
     title: toTitleCase(i.title) || 'Untitled',
-    description: formatNotes(i.description),
+    // Notes are plain text, one line per note, starting at the first letter (no bullet marks).
+    description: formatNotes(i.description).split('\n').map((l) => l.replace(/^•\s?/, '')).join('\n'),
   };
   // Optional deadline ("YYYY-MM-DD"). Only kept when set, so tasks without one stay as they were.
   if (isValidDateKey(i.deadline)) item.deadline = i.deadline;

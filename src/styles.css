@@ -8,6 +8,8 @@
   --danger: #ffb4a8;
   --panel: rgba(2, 22, 14, 0.86);
   --panel-line: rgba(125, 255, 179, 0.4);
+  /* Separator line between day priorities: a flourish with a diamond in the middle, in the mint accent. */
+  --flourish: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 30' preserveAspectRatio='none'%3E%3Cpath d='M0 15 C40 15 60 15 108 15 M132 15 C180 15 200 15 240 15' fill='none' stroke='%237dffb3' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M120 8 L127 15 L120 22 L113 15 Z' fill='%237dffb3'/%3E%3C/svg%3E");
   --field: #04190f;
   --radius: 16px;
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -491,9 +493,25 @@ button { font: inherit; }
   top: 0;
   background: linear-gradient(180deg, transparent, var(--water) 45%, var(--mint));
 }
+/* Ornament inside the green box, above and below the words, on its centre line: a dot, a line, the words, a line, a dot. */
+.priorities-label { position: relative; }
+.pl-deco {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #04190f;
+}
+.pl-dot { width: 7px; height: 7px; border-radius: 50%; }
+.pl-line { width: 2px; height: 34px; }
+.pl-dot.pl-up { top: 8px; }
+.pl-line.pl-up { top: 17px; }
+.pl-line.pl-down { bottom: 17px; }
+.pl-dot.pl-down { bottom: 8px; }
 /* A narrow box beside the line, as tall as the row, with the words written vertically. */
 .priorities-label {
-  align-self: stretch;
+  /* 20% shorter than the row: 10% off the top and 10% off the bottom, centred. */
+  align-self: center;
+  height: 80%;
   justify-self: end;
   width: 58px;
   margin-right: 12px;
@@ -504,8 +522,10 @@ button { font: inherit; }
   border-radius: 10px;
   background: var(--mint);
   color: #04190f;
-  font-weight: 800;
-  font-size: 0.95rem;
+  /* Pacifico script, the style picked from the font options. It is heavy already, so it keeps its normal weight. */
+  font-family: 'Pacifico', cursive;
+  font-weight: 400;
+  font-size: 1.5rem;
   line-height: 1.2;
   writing-mode: vertical-rl;
   /* Turned over, so the words read from the bottom up. */
@@ -514,12 +534,12 @@ button { font: inherit; }
 }
 /* No margin, so the card and the label are always the same height, and both follow the list's length. */
 .priorities-card { border-color: var(--mint); margin: 0; }
-/* A separator line where the priorities have "---". */
+/* A separator line where the priorities have "---": a flourish with a diamond, in the app's mint. */
 .notes-list li.rule {
-  height: 0;
-  margin: 8px 0;
+  height: 30px;
+  margin: 2px 0;
   padding: 0;
-  border-top: 1px solid var(--panel-line);
+  background: var(--flourish) center / 100% 100% no-repeat;
 }
 .notes-list li.rule::before { content: none; }
 /* The priorities checklist: one icon per item. Checking it strikes the text through and shows a check mark. */
@@ -527,10 +547,12 @@ button { font: inherit; }
 .check-list li.check::before { content: none; }
 .check-list li.check label {
   display: flex;
-  align-items: flex-start;
+  /* The icon and the text share a centre line, so the text sits level with the middle of the icon. */
+  align-items: center;
   gap: 8px;
   cursor: pointer;
 }
+.check-list li.check .tick { margin-top: 0; }
 /* The real checkbox stays for keyboard and screen readers; it is hidden so only the icon shows. */
 .check-list li.check input[type="checkbox"] {
   position: absolute;
@@ -594,6 +616,38 @@ button { font: inherit; }
 .check-list.shape-15 .tick::after, .check-list.shape-16 .tick::after { position: relative; z-index: 1; }
 /* The star is larger, so its check mark is easy to see when it is ticked. */
 .check-list.shape-15 .tick { width: 26px; height: 26px; margin-top: 0; }
+/* A slightly thicker star border. */
+.check-list.shape-15 .tick::before { inset: 4px; }
+
+/* Heart checkbox for the task notes: bigger than the default box, with a bold check mark when ticked. */
+.check-list.shape-heart .tick {
+  width: 22px;
+  height: 20px;
+  margin-top: 0;
+  border: 0;
+  background: var(--mint);
+  clip-path: polygon(50% 100%, 10% 65%, 0 40%, 10% 15%, 30% 5%, 50% 25%, 70% 5%, 90% 15%, 100% 40%, 90% 65%);
+}
+.check-list.shape-heart .tick::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: #02160e;
+  clip-path: polygon(50% 100%, 10% 65%, 0 40%, 10% 15%, 30% 5%, 50% 25%, 70% 5%, 90% 15%, 100% 40%, 90% 65%);
+}
+.check-list.shape-heart input:checked ~ .tick::before { background: var(--mint); }
+.check-list.shape-heart input:checked ~ .tick::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 6px;
+  height: 11px;
+  border: solid #04190f;
+  border-width: 0 2.5px 2.5px 0;
+  transform: translate(-50%, -55%) rotate(45deg);
+  z-index: 1;
+}
 /* A bold check mark drawn in the middle of the star, easier to see than the text tick. */
 .check-list.shape-15 input:checked ~ .tick::after {
   content: "";
@@ -636,11 +690,44 @@ button { font: inherit; }
 /* The tick is the same star as the schedule page (see the .check-list rules). */
 .prio-row .tick { flex: 0 0 auto; }
 .prio-row input { flex: 1; min-width: 0; }
-.prio-row.rule-row .rule-line { flex: 1; border-top: 1px solid var(--panel-line); }
+.prio-row.rule-row .rule-line { flex: 1; height: 30px; background: var(--flourish) center / 100% 100% no-repeat; }
+/* Reorder grip (drag it up or down) and delete icon, both beside each priority. */
+.prio-row { position: relative; transition: transform 0.15s ease; }
+.prio-row.dragging { transition: none; z-index: 1; opacity: 0.9; }
+.prio-grip { flex: 0 0 auto; cursor: grab; touch-action: none; }
+.prio-grip:active { cursor: grabbing; }
+.prio-row .icon-btn.prio-del { border-color: var(--danger); color: var(--danger); flex: 0 0 auto; }
+
+/* Task notes in the editor: one line per row, with a circle in front of each line that has text. */
+.note-edit { display: grid; gap: 6px; margin: 6px 0; }
+.note-row { display: flex; align-items: center; gap: 10px; }
+.note-box {
+  flex: 0 0 auto;
+  position: relative;
+  width: 22px;
+  height: 20px;
+  background: var(--mint);
+  clip-path: polygon(50% 100%, 10% 65%, 0 40%, 10% 15%, 30% 5%, 50% 25%, 70% 5%, 90% 15%, 100% 40%, 90% 65%);
+  visibility: hidden;
+}
+.note-box::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: #02160e;
+  clip-path: polygon(50% 100%, 10% 65%, 0 40%, 10% 15%, 30% 5%, 50% 25%, 70% 5%, 90% 15%, 100% 40%, 90% 65%);
+}
+.note-row.has-box .note-box { visibility: visible; }
+.note-row input { flex: 1; min-width: 0; }
+/* Reorder grip and delete icon on the right of each note line. */
+.note-row .icon-btn { flex: 0 0 auto; }
+.note-grip { cursor: grab; touch-action: none; }
+.note-grip:active { cursor: grabbing; }
+.note-row .icon-btn.note-del { border-color: var(--danger); color: var(--danger); }
 .prio-add { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Close button for the editor, top right, above the panels. */
-.editor-top { display: flex; justify-content: flex-end; margin: 16px 0; }
+.editor-top { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
 .editor-bar {
   display: grid;
   gap: 16px;
@@ -978,12 +1065,12 @@ fieldset.apply legend { padding: 0 6px; font-weight: 700; color: var(--mint); }
   .review { padding: 16px; }
   .panel { padding: 14px; }
   /* Phones: time column, thin spine, and a fixed-width task box that shrinks only on very small screens. */
-  .timeline { width: max-content; }
-  .slot { grid-template-columns: 84px 18px minmax(0, 230px); }
-  .time { padding-right: 8px; }
+  .timeline { width: 100%; }
+  .slot { grid-template-columns: 74px 18px minmax(0, 1fr); }
+  .time { padding-right: 6px; }
   .time .from { font-size: 1rem; }
   .time .to { font-size: 0.85rem; }
-  .priorities-label { width: 46px; margin-right: 8px; padding: 8px 4px; font-size: 0.8rem; }
+  .priorities-label { width: 46px; margin-right: 8px; padding: 8px 4px; font-size: 1.2rem; }
   .task { padding: 12px; }
   .day-nav { grid-template-columns: auto 1fr auto; gap: 8px; }
   .day-nav .nav-actions { grid-column: 1 / -1; }

@@ -20,6 +20,8 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp,
+  arrayUnion,
+  arrayRemove,
 } from 'firebase/firestore';
 import { mergeDayDoc } from './lib/schedule.js';
 
@@ -195,4 +197,40 @@ export function saveDayFull(uid, key, items, priorities) {
 
 export function deleteDayOverride(uid, key) {
   return deleteDoc(dayRef(uid, key));
+}
+
+/* ---------- Ticked day priorities: users/{uid}/checks/{YYYY-MM-DD} { done: [text, …] } ----------
+ * Each entry is the text of a priority that is ticked off on that date. */
+
+function checksRef(uid, key) {
+  return doc(db, 'users', uid, 'checks', key);
+}
+
+/** Calls back with { done, notes }: the ticked priority texts and the ticked task notes for a date. */
+export function watchChecks(uid, key, onData, onError) {
+  return onSnapshot(
+    checksRef(uid, key),
+    (snap) => {
+      const data = snap.exists() ? snap.data() : {};
+      onData({ done: data.done || [], notes: data.notes || [] });
+    },
+    onError,
+  );
+}
+
+/** Ticks or unticks one entry (a priority or a note) on a date. Atomic, so ticks from several devices do not overwrite each other. */
+function setCheckEntry(uid, key, field, text, done) {
+  return setDoc(
+    checksRef(uid, key),
+    { [field]: done ? arrayUnion(text) : arrayRemove(text), updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+export function setPriorityDone(uid, key, text, done) {
+  return setCheckEntry(uid, key, 'done', text, done);
+}
+
+export function setNoteDone(uid, key, noteKey, done) {
+  return setCheckEntry(uid, key, 'notes', noteKey, done);
 }
