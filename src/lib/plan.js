@@ -89,21 +89,20 @@ function parseTimeCell(cell) {
   return null;
 }
 
-/** Notes separated by semicolons ("Bring water; wear shoes") become one bullet per line. */
-function bulletNotes(cell) {
+/** Notes separated by semicolons ("Bring water; wear shoes") become one plain line each, each with its own checkbox. */
+function plainNotes(cell) {
   return cell
     .split(';')
     .map((n) => n.trim())
     .filter(Boolean)
-    .map((n) => `• ${n}`)
     .join('\n');
 }
 
-/** One task line: "time | task | notes | deadline DATE" (notes and deadline optional). */
+/** One task line: "time | task | notes" (notes optional). */
 function parseTaskLine(line) {
   const cells = line.split('|').map((c) => c.trim());
   if (cells.length < 2 || cells.length > 4) {
-    return { error: 'Use: time | task | notes | deadline YYYY-MM-DD (notes and deadline are optional).' };
+    return { error: 'Use: time | task | notes (notes are optional).' };
   }
   const time = parseTimeCell(cells[0]);
   if (!time && /^(time|times|when|start|start time)$/i.test(cells[0])) return { skip: true }; // a table header row
@@ -121,7 +120,7 @@ function parseTaskLine(line) {
       if (!isRealDate(m[1])) return { error: `The deadline "${m[1]}" must be a date like 2026-11-25.` };
       deadline = m[1];
     } else {
-      notes = bulletNotes(cell);
+      notes = plainNotes(cell);
     }
   }
   return {
@@ -170,14 +169,14 @@ export function parseStructured(text, today = new Date()) {
       return;
     }
     if (/^\d/.test(line)) {
-      errors.push(`Line ${n}: "${line}" needs | between the parts. Use: time | task | notes | deadline YYYY-MM-DD`);
+      errors.push(`Line ${n}: "${line}" needs | between the parts. Use: time | task | notes`);
       return;
     }
     warnings.push(`Line ${n} was not used: "${line}"`);
   });
 
   if (!tasks.length && !errors.length) {
-    errors.push('No tasks found. Add lines like: 09:00-10:30 | Gym | Bring water | deadline 2026-11-25');
+    errors.push('No tasks found. Add lines like: 09:00-10:30 | Gym | Bring water');
   }
   if (headers.days && headers.dates) errors.push(`Line ${headers.dates.line}: use either Days: or Dates:, not both.`);
   if (!headers.days && !headers.dates) errors.push('Add a "Days:" line for a weekly schedule, or a "Dates:" line for specific dates.');
@@ -245,8 +244,8 @@ export function aiInstructions(today = new Date()) {
     'Priorities: Finish report; Call Sam; Gym',
     '',
     'Then one line per task, with | between the parts:',
-    'start-end | task name | notes | deadline YYYY-MM-DD',
-    'Notes and the deadline are optional. A start-only task is just: 13:00 | Call with Sam',
+    'start-end | task name | notes',
+    'Notes are optional. Separate several notes with semicolons: each note shows on its own line with a checkbox, so write them as plain text with no bullet marks. A start-only task is just: 13:00 | Call with Sam',
     'Times can be 09:00-10:30 or 9 am - 10:30 am. An end time before the start time means the task runs past midnight.',
     '',
     'Example:',
@@ -254,7 +253,7 @@ export function aiInstructions(today = new Date()) {
     'From: 2026-11-24',
     'Priorities: Finish report; Call Sam; Gym',
     '06:00-07:00 | Gym | Bring water; wear shoes',
-    '09:00-12:00 | Project report | Finish the summary | deadline 2026-11-27',
+    '09:00-12:00 | Project report | Finish the summary; Send the draft',
     '13:00 | Call with Sam',
     '',
     'Reply with only these lines, and no other text.',

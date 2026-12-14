@@ -45,6 +45,23 @@ export function pickChange(c) {
 /** A line of three or more dashes in the priorities is a separator line, not a bullet. */
 export const PRIORITY_RULE = '---';
 
+/** Where the "+" priorities go: between the first two separator lines (before the second). With fewer than two, the end. */
+export function zoneIndex(lines) {
+  const rules = lines.flatMap((l, i) => (l === PRIORITY_RULE ? [i] : []));
+  return rules.length >= 2 ? rules[1] : lines.length;
+}
+
+/** The day's own priority lines with the "+" extras placed between the two separator lines. */
+export function placeExtras(own, extras) {
+  if (!extras.length) {
+    // No "+" priorities for this day: the two separator lines around the space are not shown.
+    const rules = own.flatMap((l, i) => (l === PRIORITY_RULE ? [i] : []));
+    return own.filter((_, i) => !rules.slice(0, 2).includes(i));
+  }
+  const i = zoneIndex(own);
+  return [...own.slice(0, i), ...extras, ...own.slice(i)];
+}
+
 /**
  * Day priorities as typed or pasted: separated by semicolons or new lines, each becomes one bullet.
  * A "---" becomes a separator line at that spot.
@@ -108,7 +125,9 @@ export function scheduleVersionFor(versions, dow, key) {
  */
 export function resolveDay(standard, dayDoc, basePriorities = '') {
   const base = sortItems(standard.map(pickItem));
-  const priorities = dayDoc?.priorities ?? basePriorities;
+  // The day's own priorities, with the "+" extras between the two separator lines.
+  const lines = (s) => String(s ?? '').split('\n').filter(Boolean);
+  const priorities = placeExtras(lines(dayDoc?.priorities ?? basePriorities), lines(dayDoc?.extras)).join('\n');
   if (!dayDoc) {
     return { custom: false, priorities, items: base.map((i) => ({ ...i, status: 'standard' })) };
   }
@@ -134,7 +153,10 @@ export function resolveDay(standard, dayDoc, basePriorities = '') {
  * The day's priorities are kept as they were.
  */
 export function mergeDayDoc(existing, mode, rows) {
-  const keep = existing?.priorities !== undefined ? { priorities: existing.priorities } : {};
+  // The day's own priorities and its extras are kept as they were.
+  const keep = {};
+  if (existing?.priorities !== undefined) keep.priorities = existing.priorities;
+  if (existing?.extras !== undefined) keep.extras = existing.extras;
   if (mode === 'day-full') {
     return {
       mode: 'full',

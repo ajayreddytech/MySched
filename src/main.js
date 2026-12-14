@@ -19,8 +19,9 @@ import {
   saveWeekdayVersion,
   saveDayChanges,
   saveDayFull,
+  saveDayExtras,
+  clearDayPrioritiesFrom,
   loadDay,
-  deleteDayOverride,
 } from './firebase.js';
 import { parseSpeech } from './lib/parser.js';
 import { formatNotes } from './lib/text.js';
@@ -76,7 +77,8 @@ const listeningText = $('#listening-text');
 const SpeechAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 const MIC_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>`;
-const GRIP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 4h2v2H9zm4 0h2v2h-2zM9 9h2v2H9zm4 0h2v2h-2zM9 14h2v2H9zm4 0h2v2h-2zM9 19h2v2H9zm4 0h2v2h-2z"/></svg>`;
+const PLUS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2Z"/></svg>`;
+const GRIP_ICON =`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 4h2v2H9zm4 0h2v2h-2zM9 9h2v2H9zm4 0h2v2h-2zM9 14h2v2H9zm4 0h2v2h-2zM9 19h2v2H9zm4 0h2v2h-2z"/></svg>`;
 const TRASH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h10l-1 11a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2L7 9Zm3 2v7h2v-7h-2Zm4 0v7h2v-7h-2Z"/></svg>`;
 const COPY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1Zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11v14Z"/></svg>`;
 
@@ -95,7 +97,7 @@ const state = {
   dayDoc: undefined, // undefined = loading; null = no override; object = override
   checked: [], // texts of the day priorities ticked off on the viewed date (synced across devices)
   checkedNotes: [], // keys ("start|note") of the task notes ticked off on the viewed date (synced)
-  freshNote: null, // { item, line }: the empty note line just created with Enter in the editor, shown with its circle
+  addPriorities: null, // the day priorities pop-up: { rows, text }; null = closed
   unsubChecks: null,
   viewDate: startOfDay(),
   unsubStandard: null,
@@ -331,8 +333,12 @@ function renderMain() {
   const day = resolveDay(baseFor(state.viewDate), state.dayDoc, basePriorities(state.viewDate));
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
+  // The page is redrawn on every change; keep the pop-up's list where it was scrolled to.
+  const scrollTop = app.querySelector('.today-rows')?.scrollTop ?? 0;
   app.innerHTML = navHTML(day) + prioritiesHTML(day.priorities, state.checked)
     + timelineHTML(day.items, isToday(state.viewDate), nowMin, state.checkedNotes);
+  const rows = app.querySelector('.today-rows');
+  if (rows) rows.scrollTop = scrollTop;
 }
 
 /* ---------- In-place editor: all days, a group of days, one weekday, or one specific day ---------- */
@@ -352,6 +358,14 @@ const KIND_LABEL = {
   weekdays: WEEKDAY_GROUPS.weekdays.label,
   weekends: WEEKDAY_GROUPS.weekends.label,
   ...Object.fromEntries(DOW_KINDS.map((k, dow) => [k, WEEKDAY_NAMES[dow]])),
+};
+
+/** Short chip labels for the schedule picker in the editor. */
+const SHORT_CHIP_LABEL = {
+  all: 'All',
+  weekdays: 'Mon - Fri',
+  weekends: 'Sat - Sun',
+  ...Object.fromEntries(DOW_KINDS.map((k, dow) => [k, WEEKDAY_NAMES[dow].slice(0, 3)])),
 };
 
 /** The weekdays (getDay numbers) a weekly kind covers; null for a specific day. */
@@ -398,7 +412,7 @@ const startingPriorities = (kind) => weekdayPriorities(kindDays(kind)[0]);
 
 function renderMenuEditLabel() {
   const label = $('#menu-edit-label');
-  if (label) label.textContent = state.edit ? 'Save Schedules' : 'Edit Schedules';
+  if (label) label.textContent = state.edit ? 'Save' : 'Edit';
 }
 
 /** Opens the editor (or saves if it is already open). */
@@ -458,16 +472,18 @@ const isOnceDay = (key, d) => key.startsWith('day:') && d.when === 'once';
 function whenOptions(e, d) {
   if (e.kind !== 'day') {
     return [
-      { value: 'today', title: 'From today on', hint: 'Changes this schedule from today. Earlier days keep what they had.' },
+      { value: 'today', title: 'Today', short: 'From Today On', hint: 'Changes this schedule from today. Earlier days keep what they had.' },
       {
         value: 'date',
-        title: 'From a date I pick',
+        title: 'Date',
+        short: 'From A Date You Pick',
         hint: 'Changes this schedule from the date you pick.',
         input: { type: 'date', field: 'pickDate', value: d.pickDate, min: todayKey(), label: 'Start date' },
       },
       {
         value: 'month',
-        title: 'From a month I pick',
+        title: 'Month',
+        short: 'From A Month You Pick',
         hint: 'Changes this schedule from the start of the month you pick (from today, if that month has begun).',
         input: { type: 'month', field: 'pickMonth', value: d.pickMonth, min: todayKey().slice(0, 7), label: 'Start month' },
       },
@@ -507,7 +523,8 @@ async function loadDayDraft(e, key) {
     if (state.edit !== e) return; // editor was closed meanwhile
     const date = parseDateKey(e.date);
     const day = resolveDay(baseFor(date), dayDoc, basePriorities(date));
-    e.drafts[key] = makeDraft(day.items.map(pickItem), true, day.priorities);
+    // The day's own priorities (not the extras added from the "+" pop-up), so saving here does not bake them in.
+    e.drafts[key] = makeDraft(day.items.map(pickItem), true, dayDoc?.priorities ?? basePriorities(date));
   } catch (err) {
     fail(err);
   } finally {
@@ -517,16 +534,13 @@ async function loadDayDraft(e, key) {
 }
 
 /**
- * The notes of one task in the editor: one line per row. A line shows its circle checkbox once it has text,
- * or while it is the line just made with Enter. An empty line shows no circle.
+ * The notes of one task in the editor: one row per line, with a grip and a delete icon on the right.
  */
 function notesEditHTML(item, i) {
-  const lines = (item.description ?? '').split('\n');
+  const lines = item.description ? item.description.split('\n') : [];
   return `<div class="note-edit" role="group" aria-label="Task ${i + 1} notes">${lines
     .map((line, j) => {
-      const fresh = state.freshNote?.item === item && state.freshNote.line === j;
-      const box = line.trim() !== '' || fresh;
-      return `<div class="note-row${box ? ' has-box' : ''}"><span class="note-box" aria-hidden="true"></span><input type="text" data-note-idx="${i}" data-note-line="${j}" value="${esc(line)}" placeholder="${j === 0 ? 'Notes (optional)' : ''}" aria-label="Task ${i + 1} note ${j + 1}" /><button type="button" class="icon-btn small note-grip" data-ngrip="${j}" data-nidx="${i}" aria-label="Drag to reorder note ${j + 1}" title="Drag to reorder">${GRIP_ICON}</button><button type="button" class="icon-btn small note-del" data-action="note-del" data-nidx="${i}" data-nline="${j}" aria-label="Delete note ${j + 1}" title="Delete">${TRASH_ICON}</button></div>`;
+      return `<div class="note-row"><input type="text" data-note-idx="${i}" data-note-line="${j}" value="${esc(line)}" placeholder="${j === 0 ? 'Notes (optional)' : ''}" aria-label="Task ${i + 1} note ${j + 1}" /><button type="button" class="icon-btn small note-grip" data-ngrip="${j}" data-nidx="${i}" aria-label="Drag to reorder note ${j + 1}" title="Drag to reorder">${GRIP_ICON}</button><button type="button" class="icon-btn small note-del" data-action="note-del" data-nidx="${i}" data-nline="${j}" aria-label="Delete note ${j + 1}" title="Delete">${TRASH_ICON}</button></div>`;
     })
     .join('')}</div>`;
 }
@@ -538,17 +552,22 @@ function focusNote(i, j) {
 
 function scheduleEditorHTML(title, items) {
   const rows = items.map((it, i) => `
-    <li class="slot editing">
-      <div class="time-edit">
+    <li class="slot editing ed-task ed-c${i % 3}">
+      <div class="time-edit ed-block ed-time" data-label="Time">
         <input type="time" data-idx="${i}" data-f="start" value="${esc(it.start)}" aria-label="Task ${i + 1} start time" />
         <span class="to">to</span>
         <input type="time" data-idx="${i}" data-f="end" value="${it.end && it.end !== it.start ? esc(it.end) : ''}" aria-label="Task ${i + 1} end time (leave blank for start only)" title="Leave blank for a start-only task" />
       </div>
       <div class="spine" aria-hidden="true"><span class="dot"></span></div>
       <article class="task edit-card">
-        <input type="text" data-idx="${i}" data-f="title" value="${esc(it.title)}" placeholder="Task name" aria-label="Task ${i + 1} name" />
-        ${notesEditHTML(it, i)}
-        <button class="ghost small danger" data-action="edit-del" data-idx="${i}">Remove task</button>
+        <div class="ed-block ed-title" data-label="Task">
+          <button type="button" class="icon-btn small ed-act ed-del" data-action="edit-del" data-idx="${i}" aria-label="Remove task ${i + 1}" title="Remove task">${TRASH_ICON}</button>
+          <input type="text" data-idx="${i}" data-f="title" value="${esc(it.title)}" placeholder="Task name" aria-label="Task ${i + 1} name" />
+        </div>
+        <div class="ed-block ed-subs" data-label="Subtasks">
+          <button type="button" class="icon-btn small ed-act" data-action="subtask-add" data-idx="${i}" aria-label="Add subtask" title="Add subtask">${PLUS_ICON}</button>
+          ${notesEditHTML(it, i)}
+        </div>
       </article>
     </li>`).join('');
   return `
@@ -631,7 +650,9 @@ function startNoteDrag(e, grip) {
   startLineDrag(e, grip, grip.closest('.note-edit'), '.note-row',
     () => {
       const item = itemOf();
-      return item ? (item.description ?? '').split('\n') : null;
+      const lines = item ? (item.description ?? '').split('\n') : [];
+      // The empty line at the end is not a real line, so it cannot be moved.
+      return Number(grip.dataset.ngrip) < lines.length ? lines : null;
     },
     (lines) => { itemOf().description = lines.join('\n'); });
 }
@@ -668,7 +689,6 @@ function prioritiesEditHTML(priorities) {
     <section class="schedule-edit panel priorities-edit" aria-label="Day priorities">
       <header class="schedule-edit-head">
         <h2>Day priorities</h2>
-        <p class="muted">Applies to the days and start option you picked above, the same as the schedule. Your tasks are not changed.</p>
       </header>
       <ul class="prio-edit-list check-list shape-${DEFAULT_SHAPE}">${rows}</ul>
       <div class="prio-add">
@@ -682,23 +702,26 @@ function prioritiesEditHTML(priorities) {
 function whenHTML(e, d) {
   const start = startKeyFor(draftKey(e), d);
   const startText = start ? `Starts ${formatDayLong(parseDateKey(start))}.` : 'Pick a date first.';
+  // Weekly schedules show short cards in one row: the long hint is left out, the chosen start is shown.
+  const compact = e.kind !== 'day';
   const cards = whenOptions(e, d).map((o) => {
     const on = d.when === o.value;
     const picker = on && o.input
       ? `<input type="${o.input.type}" data-action="edit-pick" data-field="${o.input.field}" value="${esc(o.input.value)}" min="${o.input.min}" aria-label="${o.input.label}" />`
       : '';
+    const note = on && o.input ? startText : (compact ? (o.short ?? '') : o.hint);
     return `
       <div class="when-card${on ? ' on' : ''}">
         <label class="when-pick">
           <input type="radio" name="when" value="${o.value}" data-action="edit-when" ${on ? 'checked' : ''} />
-          <span><strong>${esc(o.title)}</strong><small>${esc(on && o.input ? startText : o.hint)}</small></span>
+          <span><strong>${esc(o.title)}</strong><small>${esc(note)}</small></span>
         </label>
         ${picker}
       </div>`;
   }).join('');
   return `
     <p class="eyebrow">2 · When should it apply?</p>
-    <div class="when-list" role="radiogroup" aria-label="When this applies">${cards}</div>`;
+    <div class="when-list${compact ? ' compact' : ''}" role="radiogroup" aria-label="When this applies">${cards}</div>`;
 }
 
 function editorHTML(e) {
@@ -706,7 +729,7 @@ function editorHTML(e) {
   // Which schedule: chips, not a dropdown. Monday to Friday and the like come first, then each weekday.
   const kinds = ['all', 'weekdays', 'weekends', ...WEEKDAY_KIND_ORDER, 'day'];
   const chips = kinds.map((v) => {
-    const label = v === 'day' ? 'Specific day' : KIND_LABEL[v];
+    const label = v === 'day' ? 'Specific day' : (SHORT_CHIP_LABEL[v] ?? KIND_LABEL[v]);
     const on = e.kind === v;
     return `<button type="button" class="chip" data-action="edit-kind" data-value="${v}" aria-pressed="${on}">${label}</button>`;
   }).join('');
@@ -721,7 +744,7 @@ function editorHTML(e) {
   return `
     <div class="editor-top">
       <button class="ghost" data-action="edit-discard">Discard</button>
-      <button class="primary" data-action="edit-save">Save Schedules</button>
+      <button class="primary" data-action="edit-save">Save</button>
       <button type="button" class="ghost" data-action="edit-discard" aria-label="Close without saving" title="Close without saving">Close</button>
     </div>
     <section class="editor-bar panel">
@@ -743,7 +766,7 @@ function editorHTML(e) {
     <div class="editor-actions">
       <span class="spacer"></span>
       <button class="ghost" data-action="edit-discard">Discard</button>
-      <button class="primary" data-action="edit-save">Save Schedules</button>
+      <button class="primary" data-action="edit-save">Save</button>
     </div>`;
 }
 
@@ -802,6 +825,8 @@ async function saveEdit() {
       const itemsChanged = normItems(d.items) !== d.originalItems;
       const prioritiesChanged = priorities !== d.originalPriorities;
       const from = startKeyFor(key, d);
+      // New weekly priorities must show on every day from this date, so a date's own priorities no longer override them.
+      if (prioritiesChanged) await clearDayPrioritiesFrom(uid, from);
       const days = key.startsWith('day:') ? [parseDateKey(key.slice(4)).getDay()] : kindDays(key);
       for (const dow of days) {
         const fromDate = parseDateKey(from);
@@ -860,10 +885,7 @@ function navHTML(day) {
   const goToday = isToday(state.viewDate)
     ? ''
     : `<button class="ghost small" data-action="today">Go to Today</button>`;
-  const reset = day?.custom
-    ? `<button class="ghost small" data-action="reset-day">Reset this day</button>`
-    : '';
-  const actions = goToday || reset ? `<div class="nav-actions">${goToday}${reset}</div>` : '';
+  const actions = goToday ? `<div class="nav-actions">${goToday}</div>` : '';
   return `
     <section class="day-nav panel">
       <button class="icon-btn" data-action="prev" aria-label="Previous day">‹</button>
@@ -920,21 +942,52 @@ function prioritiesListHTML(text, shape = null, checked = []) {
     .join('')}</ul>`;
 }
 
+/** The delete icon for one row of the day priorities pop-up. */
+function todayDelHTML(idx) {
+  return `<button type="button" class="icon-btn small prio-del" data-action="today-row-del" data-ridx="${idx}" aria-label="Delete priority ${idx + 1}" title="Delete">${TRASH_ICON}</button>`;
+}
+
+/** The pop-up: all of this date's priorities as editable rows (drag to reorder, delete), then a box for new ones. */
+function todayModalHTML(p) {
+  const grip = (idx) => `<button type="button" class="icon-btn small prio-grip" data-grip="${idx}" aria-label="Drag to reorder priority ${idx + 1}" title="Drag to reorder">${GRIP_ICON}</button>`;
+  const rows = p.rows.map(({ t: line }, idx) => (line === PRIORITY_RULE
+    ? `<div class="today-row"><span class="rule-line" aria-hidden="true"></span>${grip(idx)}${todayDelHTML(idx)}</div>`
+    : `<div class="today-row"><input type="text" data-today-row="${idx}" value="${esc(line.replace(/^•\s?/, ''))}" aria-label="Priority ${idx + 1}" />${grip(idx)}${todayDelHTML(idx)}</div>`)).join('');
+  return `
+    <div class="today-modal">
+      <section class="today-panel" role="dialog" aria-modal="true" aria-labelledby="today-title">
+        <h2 id="today-title">Add priorities for this date</h2>
+        ${rows ? `<div class="today-rows">${rows}</div>` : ''}
+        <textarea data-today-prio rows="3" placeholder="Finish report; Call Sam; Gym" aria-label="New priorities for this date">${esc(p.text)}</textarea>
+        <div class="prio-today-actions">
+          <button type="button" class="ghost" data-action="today-prio-cancel">Cancel</button>
+          <button type="button" class="primary" data-action="today-prio-add">Save</button>
+        </div>
+      </section>
+    </div>`;
+}
+
 /**
  * The day's priorities, above the schedule. One row on the timeline grid: a filled "Day priorities" box in the
  * times column, and the bullet list in a card the same width as the task cards.
  */
 function prioritiesHTML(text, checked = []) {
-  if (!text) return '';
+  // The "+" below adds a priority to this date only, so the box is shown even when it is still empty.
+  // The "+" is a green box like the Day Priorities box, placed just below it.
+  const add = state.addPriorities === null
+    ? `<button type="button" class="pl-add" data-action="today-prio-open" aria-label="Add a priority for this day" title="Add a priority for this day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>`
+    : '';
+  // The pop-up for this date's priorities: edit or delete them, or type new ones. Save writes them for this date only.
+  const modal = state.addPriorities === null ? '' : todayModalHTML(state.addPriorities);
   return previewShapes().map((shape) => `
     ${shape && location.search.includes('shape=') ? `<p class="preview-caption">Shape ${shape}</p>` : ''}
     <div class="timeline priorities-row" aria-label="Day priorities">
       <div class="slot priorities-slot">
-        <div class="priorities-label"><span class="pl-deco pl-dot pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-down" aria-hidden="true"></span><span class="pl-deco pl-dot pl-down" aria-hidden="true"></span>Day Priorities</div>
+        <div class="priorities-label"><span class="pl-deco pl-dot pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-down" aria-hidden="true"></span><span class="pl-deco pl-dot pl-down" aria-hidden="true"></span>Day Priorities${add}</div>
         <div class="priorities-gap" aria-hidden="true"></div>
-        <article class="task priorities-card">${prioritiesListHTML(formatNotes(text), shape, checked)}</article>
+        <article class="task priorities-card">${text ? prioritiesListHTML(formatNotes(text), shape, checked) : ''}</article>
       </div>
-    </div>`).join('');
+    </div>`).join('') + modal;
 }
 
 const STATUS_TAG = {
@@ -959,7 +1012,7 @@ function timelineHTML(items, today, nowMin, checkedNotes = []) {
             ? `<span class="to">to ${formatTime(i.end)}${overnight ? ' <em>next day</em>' : ''}</span>`
             : '';
           return `
-            <li class="slot${isNow ? ' now' : ''}">
+            <li class="slot${isNow ? ' now' : ''}${overnight ? ' overnight' : ''}">
               <div class="time">
                 <span class="from">${formatTime(i.start)}</span>
                 ${endText}
@@ -1002,21 +1055,12 @@ async function signIn() {
 function setViewDate(d) {
   if (state.edit && !confirm('Discard your unsaved edits to this day?')) return;
   state.edit = null;
+  state.addPriorities = null; // a half-typed day priority belongs to the day it was typed for
   state.viewDate = startOfDay(d);
   subscribeDay();
   render();
 }
 
-async function resetDay() {
-  if (!state.user) return;
-  if (!confirm('Remove the custom changes for this day and go back to the standard schedule?')) return;
-  try {
-    await deleteDayOverride(state.user.uid, dateKey(state.viewDate));
-    toast('Back to the standard schedule for this day.');
-  } catch (err) {
-    fail(err);
-  }
-}
 
 /* ---------- Voice ---------- */
 
@@ -1221,7 +1265,7 @@ async function saveCheckedSchedule() {
     for (const w of p.writes) {
       // Applying a pasted schedule changes only the tasks: the priorities stay as they are.
       if (w.type === 'day') {
-        const priorities = (await currentDay(w.date)).priorities;
+        const priorities = await ownDayPriorities(w.date);
         await saveDayFull(uid, w.date, w.items, priorities);
       } else {
         for (const dow of w.dows) {
@@ -1290,6 +1334,14 @@ function respeak() {
 const isStandardMode = (mode) => ['standard', 'saturday', 'sunday'].includes(mode);
 
 /** A date as it is now: its schedule and priorities, with its specific-day changes on top of its weekday. */
+/** The day's own priorities for a date, without the extras added from the "+" pop-up. */
+async function ownDayPriorities(date) {
+  const dayDoc = date === dateKey(state.viewDate) && state.dayDoc !== undefined
+    ? state.dayDoc
+    : await loadDay(state.user.uid, date);
+  return dayDoc?.priorities ?? basePriorities(parseDateKey(date));
+}
+
 async function currentDay(date) {
   const dayDoc = date === dateKey(state.viewDate) && state.dayDoc !== undefined
     ? state.dayDoc
@@ -1538,7 +1590,6 @@ const handlers = {
   prev: () => setViewDate(addDays(state.viewDate, -1)),
   next: () => setViewDate(addDays(state.viewDate, 1)),
   today: () => setViewDate(new Date()),
-  'reset-day': () => resetDay(),
   'rv-reparse': () => reparseDraft(),
   'rv-add': () => {
     state.draft.rows.push({ op: 'set', start: '09:00', end: '10:00', title: '', description: '' });
@@ -1558,13 +1609,52 @@ const handlers = {
     currentDraft()?.items.splice(Number(el.dataset.idx), 1);
     render();
   },
+  'today-prio-open': () => {
+    // Only what was added from this pop-up for this date. The day's own priorities (Edit Schedules) are not shown here.
+    const extras = state.dayDoc?.extras ? state.dayDoc.extras.split('\n') : [];
+    state.addPriorities = { rows: extras.map((t) => ({ t })), text: '' };
+    render();
+    app.querySelector('[data-today-prio]')?.focus();
+  },
+  'today-prio-cancel': () => {
+    state.addPriorities = null;
+    render();
+  },
+  'today-row-del': (el) => {
+    if (!state.addPriorities) return;
+    state.addPriorities.rows.splice(Number(el.dataset.ridx), 1);
+    render();
+  },
+  'today-prio-add': async () => {
+    const p = state.addPriorities;
+    if (!state.user || !p) return;
+    // The edited rows, plus anything still typed in the box, are this date's extras. The day's own priorities are untouched.
+    const extras = pickPriorities([...p.rows.map((r) => r.t), p.text].join('\n'));
+    try {
+      await saveDayExtras(state.user.uid, dateKey(state.viewDate), extras);
+      state.addPriorities = null;
+      render();
+      toast('Saved for this day.');
+    } catch (err) {
+      fail(err);
+    }
+  },
+  'subtask-add': (el) => {
+    const item = currentDraft()?.items[Number(el.dataset.idx)];
+    if (!item) return;
+    const lines = item.description ? item.description.split('\n') : [];
+    lines.push('');
+    // An empty string would show no row at all, so a single empty row is kept as a space (blank notes are dropped on save).
+    item.description = lines.join('\n') || ' ';
+    render();
+    focusNote(Number(el.dataset.idx), lines.length - 1);
+  },
   'note-del': (el) => {
     const item = currentDraft()?.items[Number(el.dataset.nidx)];
     if (!item) return;
     const lines = (item.description ?? '').split('\n');
     lines.splice(Number(el.dataset.nline), 1);
     item.description = lines.join('\n');
-    state.freshNote = null;
     render();
   },
   'prio-add': () => addPriorityLine(''),
@@ -1605,6 +1695,10 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.addPriorities !== null) {
+    state.addPriorities = null;
+    render();
+  }
   if (e.key === 'Escape' && !menuPanel.hidden) {
     setMenu(false);
     menuBtn.focus();
@@ -1684,7 +1778,30 @@ function setItemField(item, field, value) {
   item[field] = value;
 }
 
+/** Enter in the "+" pop-up's box adds what is typed to its place in the list, and the box is cleared for the next one. */
+app.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  if (e.target.dataset.todayPrio === undefined || !state.addPriorities) return;
+  e.preventDefault();
+  const p = state.addPriorities;
+  const fresh = pickPriorities(p.text).split('\n').filter(Boolean);
+  if (!fresh.length) return;
+  p.rows.push(...fresh.map((t) => ({ t })));
+  p.text = '';
+  render();
+  app.querySelector('[data-today-prio]')?.focus();
+});
+
+/** Drags a row in the "+" pop-up by its grip. */
+function startTodayDrag(e, grip) {
+  startLineDrag(e, grip, grip.closest('.today-rows'), '.today-row',
+    () => state.addPriorities?.rows ?? null,
+    (lines) => { if (state.addPriorities) state.addPriorities.rows = lines; });
+}
+
 app.addEventListener('pointerdown', (e) => {
+  const todayGrip = e.target.closest('.today-rows [data-grip]');
+  if (todayGrip) return startTodayDrag(e, todayGrip);
   if (!state.edit) return;
   const grip = e.target.closest('[data-grip]');
   if (grip) startPriorityDrag(e, grip);
@@ -1692,20 +1809,26 @@ app.addEventListener('pointerdown', (e) => {
   if (noteGrip) startNoteDrag(e, noteGrip);
 });
 
-/* Task notes in the editor: one line per row, with a circle checkbox on lines that have text. */
+/* Task notes in the editor: one line per row. */
 const isNoteInput = (t) => t.dataset.noteIdx !== undefined;
 const noteItem = (t) => currentDraft()?.items[Number(t.dataset.noteIdx)];
 
 app.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.dataset.todayPrio !== undefined) {
+    if (state.addPriorities) state.addPriorities.text = t.value; // kept in state, so a redraw does not lose it
+    return;
+  }
+  if (t.dataset.todayRow !== undefined) {
+    if (state.addPriorities) state.addPriorities.rows[Number(t.dataset.todayRow)].t = t.value;
+    return;
+  }
   if (!state.edit || !isNoteInput(t)) return;
   const item = noteItem(t);
   if (!item) return;
-  const lines = (item.description ?? '').split('\n');
+  const lines = item.description ? item.description.split('\n') : [];
   lines[Number(t.dataset.noteLine)] = t.value;
   item.description = lines.join('\n');
-  // Only the circle changes while typing, so the field keeps its focus.
-  t.closest('.note-row').classList.toggle('has-box', t.value.trim() !== '');
 });
 
 app.addEventListener('keydown', (e) => {
@@ -1717,32 +1840,21 @@ app.addEventListener('keydown', (e) => {
   const j = Number(t.dataset.noteLine);
   const lines = (item.description ?? '').split('\n');
   if (e.key === 'Enter') {
-    // A new line below, with its circle ready for typing.
+    // A new line below, ready for typing.
     e.preventDefault();
+    while (lines.length <= j) lines.push('');
     lines.splice(j + 1, 0, '');
     item.description = lines.join('\n');
-    state.freshNote = { item, line: j + 1 };
     render();
     focusNote(i, j + 1);
-  } else if (e.key === 'Backspace' && t.value === '' && lines.length > 1) {
+  } else if (e.key === 'Backspace' && t.value === '' && j < lines.length && lines.length > 1) {
     // Backspace on an empty line removes it and moves back to the line above.
     e.preventDefault();
     lines.splice(j, 1);
     item.description = lines.join('\n');
-    state.freshNote = null;
     render();
     focusNote(i, Math.max(0, j - 1));
   }
-});
-
-app.addEventListener('focusout', (e) => {
-  const t = e.target;
-  if (!state.edit || !isNoteInput(t) || t.value.trim() !== '') return;
-  // A line left empty loses its circle again.
-  if (state.freshNote?.item === noteItem(t) && state.freshNote.line === Number(t.dataset.noteLine)) {
-    state.freshNote = null;
-  }
-  t.closest('.note-row')?.classList.remove('has-box');
 });
 
 app.addEventListener('change', (e) => {

@@ -22,6 +22,12 @@ import {
   serverTimestamp,
   arrayUnion,
   arrayRemove,
+  deleteField,
+  getDocs,
+  updateDoc,
+  query,
+  where,
+  documentId,
 } from 'firebase/firestore';
 import { mergeDayDoc } from './lib/schedule.js';
 
@@ -192,7 +198,31 @@ export async function loadDay(uid, key) {
 
 /** Replaces one whole day with the given list and priorities (used by the in-place editor). */
 export function saveDayFull(uid, key, items, priorities) {
-  return setDoc(dayRef(uid, key), { mode: 'full', items, priorities, updatedAt: serverTimestamp() });
+  // Merged, so the other fields of the day are kept.
+  return setDoc(dayRef(uid, key), { mode: 'full', items, priorities, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+/**
+ * Sets the priorities of one date from the "+" pop-up: the full list (edited, reordered, or added to). Only this
+ * date changes; its tasks are kept. Older extras are folded in, so they are cleared.
+ */
+/**
+ * Removes the date's own priorities from one date on, so a new weekly priority list shows on every day from that date.
+ * The "+" extras and the day's tasks are kept; the extras stay between the separator lines.
+ */
+export async function clearDayPrioritiesFrom(uid, fromKey) {
+  const snap = await getDocs(query(collection(db, 'users', uid, 'days'), where(documentId(), '>=', fromKey)));
+  await Promise.all(snap.docs
+    .filter((d) => d.data().priorities !== undefined)
+    .map((d) => updateDoc(d.ref, { priorities: deleteField() })));
+}
+
+/**
+ * Sets the extra priorities added for one date, from the "+" pop-up. They are kept apart from the day's own
+ * priorities (set in Edit Schedules), so the schedule's priorities are not changed.
+ */
+export function saveDayExtras(uid, key, extras) {
+  return setDoc(dayRef(uid, key), { extras, updatedAt: serverTimestamp() }, { merge: true });
 }
 
 export function deleteDayOverride(uid, key) {
