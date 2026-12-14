@@ -493,20 +493,17 @@ button { font: inherit; }
   top: 0;
   background: linear-gradient(180deg, transparent, var(--water) 45%, var(--mint));
 }
-/* Ornament inside the green box, above and below the words, on its centre line: a dot, a line, the words, a line, a dot. */
+/* Ornament inside the green box: a dot, a line, the words, a line, a dot. The lines are flexible: they take the
+   space left over by the words, so they grow and shrink with the box and never touch the words. */
 .priorities-label { position: relative; }
-.pl-deco {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #04190f;
-}
+.pl-deco { flex: 0 0 auto; background: #04190f; }
 .pl-dot { width: 7px; height: 7px; border-radius: 50%; }
-.pl-line { width: 2px; height: 34px; }
-.pl-dot.pl-up { top: 8px; }
-.pl-line.pl-up { top: 17px; }
-.pl-line.pl-down { bottom: 17px; }
-.pl-dot.pl-down { bottom: 8px; }
+.pl-line { flex: 1 1 0; min-height: 6px; width: 2px; margin: 6px 0; }
+/* The label is turned upside down, so the first item sits at the bottom: the "up" pair is ordered to the top. */
+.pl-dot.pl-down { order: -2; }
+.pl-line.pl-down { order: -1; }
+.pl-line.pl-up { order: 1; }
+.pl-dot.pl-up { order: 2; }
 /* A narrow box beside the line, as tall as the row, with the words written vertically. */
 .priorities-label {
   /* Grows with the priorities card: 76% of its height, and never shorter than the words. */
@@ -622,7 +619,7 @@ button { font: inherit; }
 .check-list.shape-15 .tick::after, .check-list.shape-16 .tick::after { position: relative; z-index: 1; }
 /* The star is larger, so its check mark is easy to see when it is ticked. */
 .check-list.shape-15 .tick { width: 26px; height: 26px; margin-top: 0; }
-/* A slightly thicker star border. */
+/* A thin star border: the outline is the star's edge, kept light. */
 .check-list.shape-15 .tick::before { inset: 4px; }
 
 /* Heart checkbox for the task notes: bigger than the default box, with a bold check mark when ticked. */
@@ -637,7 +634,7 @@ button { font: inherit; }
 .check-list.shape-heart .tick::before {
   content: "";
   position: absolute;
-  inset: 3px;
+  inset: 2px;
   background: #02160e;
   clip-path: polygon(50% 100%, 10% 65%, 0 40%, 10% 15%, 30% 5%, 50% 25%, 70% 5%, 90% 15%, 100% 40%, 90% 65%);
 }

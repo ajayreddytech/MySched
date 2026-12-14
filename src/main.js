@@ -590,7 +590,8 @@ function scheduleEditorHTML(title, items) {
 function startLineDrag(e, grip, container, rowSelector, read, write) {
   if (e.button !== 0) return;
   const rowEls = [...container.querySelectorAll(`:scope > ${rowSelector}`)];
-  const from = Number(grip.dataset.grip ?? grip.dataset.nidx);
+  // The row's own number: a priority's data-grip, or a subtask line's data-ngrip (data-nidx is the task, not the row).
+  const from = Number(grip.dataset.grip ?? grip.dataset.ngrip);
   const mids = rowEls.map((r) => {
     const b = r.getBoundingClientRect();
     return b.top + b.height / 2;
