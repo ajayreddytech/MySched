@@ -522,6 +522,94 @@ button { font: inherit; }
   border-top: 1px solid var(--panel-line);
 }
 .notes-list li.rule::before { content: none; }
+/* The priorities checklist: one icon per item. Checking it strikes the text through and shows a check mark. */
+.check-list li.check { padding-left: 0; margin: 9px 0; }
+.check-list li.check::before { content: none; }
+.check-list li.check label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+/* The real checkbox stays for keyboard and screen readers; it is hidden so only the icon shows. */
+.check-list li.check input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.check-list .tick {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.2em;
+  border: 2px solid var(--mint);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #04190f;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.check-list input:checked ~ .tick { background: var(--mint); }
+.check-list input:checked ~ .tick::after { content: "✓"; }
+.check-list input:checked ~ .check-text {
+  text-decoration: line-through;
+  color: var(--ink-3, var(--ink-2));
+  opacity: 0.7;
+}
+.check-list input:focus-visible ~ .tick { outline: 2px solid var(--sun); outline-offset: 2px; }
+
+/* TEMPORARY shape preview (open ?shape=3 etc., or ?shape=all, on localhost). Remove once one shape is chosen. */
+.preview-caption { margin: 18px 0 6px; font-weight: 800; color: var(--mint); }
+.check-list .tick { position: relative; }
+.check-list.shape-3 .tick { border-radius: 34%; }
+.check-list.shape-4 .tick { border-radius: 0 50% 0 50%; }
+.check-list.shape-9 .tick { border-radius: 50%; border-top-color: transparent; }
+.check-list.shape-10 .tick { border-radius: 3px 3px 7px 3px; }
+.check-list.shape-11 .tick { border-radius: 7px 7px 7px 1px; }
+.check-list.shape-12 .tick { --p: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.check-list.shape-13 .tick { --p: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.check-list.shape-14 .tick { --p: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.check-list.shape-15 .tick { --p: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.check-list.shape-16 .tick { --p: polygon(50% 0, 100% 15%, 100% 55%, 50% 100%, 0 55%, 0 15%); }
+.check-list.shape-12 .tick, .check-list.shape-13 .tick, .check-list.shape-14 .tick,
+.check-list.shape-15 .tick, .check-list.shape-16 .tick {
+  border: 0;
+  background: var(--mint);
+  clip-path: var(--p);
+}
+.check-list.shape-12 .tick::before, .check-list.shape-13 .tick::before, .check-list.shape-14 .tick::before,
+.check-list.shape-15 .tick::before, .check-list.shape-16 .tick::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: #02160e;
+  clip-path: var(--p);
+}
+.check-list.shape-12 .tick::after, .check-list.shape-13 .tick::after, .check-list.shape-14 .tick::after,
+.check-list.shape-15 .tick::after, .check-list.shape-16 .tick::after { position: relative; z-index: 1; }
+/* The star is larger, so its check mark is easy to see when it is ticked. */
+.check-list.shape-15 .tick { width: 26px; height: 26px; margin-top: 0; }
+/* A bold check mark drawn in the middle of the star, easier to see than the text tick. */
+.check-list.shape-15 input:checked ~ .tick::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 9px;
+  border: solid #04190f;
+  border-width: 0 2px 2px 0;
+  transform: translate(-35%, -55%) rotate(45deg);
+  z-index: 1;
+}
+.check-list.shape-12 input:checked ~ .tick::before, .check-list.shape-13 input:checked ~ .tick::before,
+.check-list.shape-14 input:checked ~ .tick::before, .check-list.shape-15 input:checked ~ .tick::before,
+.check-list.shape-16 input:checked ~ .tick::before { background: var(--mint); }
 .edit-card textarea, .row textarea { min-height: 44px; resize: vertical; }
 .slot.now .task {
   border-color: var(--sun);
@@ -542,6 +630,17 @@ button { font: inherit; }
 .tag.custom { background: rgba(255, 209, 102, 0.2); color: var(--sun); }
 
 /* In-place editor */
+/* Day priorities in the editor: rows like the checklist on the schedule page, with room between them. */
+.prio-edit-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.prio-row { display: flex; align-items: center; gap: 10px; margin: 9px 0; }
+/* The tick is the same star as the schedule page (see the .check-list rules). */
+.prio-row .tick { flex: 0 0 auto; }
+.prio-row input { flex: 1; min-width: 0; }
+.prio-row.rule-row .rule-line { flex: 1; border-top: 1px solid var(--panel-line); }
+.prio-add { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Close button for the editor, top right, above the panels. */
+.editor-top { display: flex; justify-content: flex-end; margin: 16px 0; }
 .editor-bar {
   display: grid;
   gap: 16px;

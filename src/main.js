@@ -347,10 +347,14 @@ const normDraft = (items, priorities) => JSON.stringify({
   items: sortItems(items.map(pickItem)),
   priorities: pickPriorities(priorities),
 });
+const normItems = (items) => JSON.stringify(sortItems(items.map(pickItem)));
 const makeDraft = (items, isDay = false, priorities = '') => ({
   items,
   priorities,
   original: normDraft(items, priorities),
+  // Kept apart, so saving can write only the part that changed and leave the other part of each day as it is.
+  originalItems: normItems(items),
+  originalPriorities: pickPriorities(priorities),
   when: isDay ? 'once' : 'today',
   pickDate: todayKey(),
   pickMonth: todayKey().slice(0, 7),
@@ -526,15 +530,44 @@ function scheduleEditorHTML(title, items) {
     </section>`;
 }
 
-/** The day priorities box in the editor: one bullet per line (semicolons also separate them). */
+/** Adds a row (a priority or a separator line) to the open editor's day priorities. */
+function addPriorityLine(line) {
+  const d = currentDraft();
+  if (!d) return;
+  const lines = (d.priorities ?? '').split('\n');
+  lines.push(line);
+  d.priorities = lines.join('\n');
+  render();
+}
+
+/**
+ * The day priorities in the editor: one row per priority, like the checklist on the schedule page.
+ * Rows are the lines of the draft's priorities; a "---" row is a separator line.
+ */
 function prioritiesEditHTML(priorities) {
+  const rows = (priorities ?? '').split('\n').map((line, i) => (line === PRIORITY_RULE
+    ? `
+      <li class="prio-row rule-row">
+        <span class="rule-line" aria-hidden="true"></span>
+        <button type="button" class="ghost small danger" data-action="prio-del" data-pidx="${i}" aria-label="Remove separator line">Remove</button>
+      </li>`
+    : `
+      <li class="prio-row">
+        <span class="tick" aria-hidden="true"></span>
+        <input type="text" data-prio="${i}" value="${esc(line.replace(/^•\s?/, ''))}" placeholder="Priority" aria-label="Priority ${i + 1}" />
+        <button type="button" class="ghost small danger" data-action="prio-del" data-pidx="${i}" aria-label="Remove priority ${i + 1}">Remove</button>
+      </li>`)).join('');
   return `
     <section class="schedule-edit panel priorities-edit" aria-label="Day priorities">
       <header class="schedule-edit-head">
         <h2>Day priorities</h2>
-        <p class="muted">The prime targets for the day, as a bullet list. Put each on its own line, or separate them with semicolons. Put <code>---</code> where you want a separator line.</p>
+        <p class="muted">Applies to the days and start option you picked above, the same as the schedule. Your tasks are not changed.</p>
       </header>
-      <textarea rows="4" data-f="priorities" placeholder="Finish the report; ---; call Sam; gym" aria-label="Day priorities">${esc(priorities)}</textarea>
+      <ul class="prio-edit-list check-list shape-${DEFAULT_SHAPE}">${rows}</ul>
+      <div class="prio-add">
+        <button type="button" class="ghost" data-action="prio-add">+ Add priority</button>
+        <button type="button" class="ghost" data-action="prio-rule">+ Separator line</button>
+      </div>
     </section>`;
 }
 
@@ -576,9 +609,12 @@ function editorHTML(e) {
     body = `<p class="panel center empty">Loading…</p>`;
   } else {
     const title = isDay ? `Specific day: ${formatDayLong(parseDateKey(e.date))}` : KIND_LABEL[e.kind];
-    body = scheduleEditorHTML(title, draft.items) + prioritiesEditHTML(draft.priorities);
+    body = prioritiesEditHTML(draft.priorities) + scheduleEditorHTML(title, draft.items);
   }
   return `
+    <div class="editor-top">
+      <button type="button" class="ghost small" data-action="edit-discard" aria-label="Close without saving" title="Close without saving">Close</button>
+    </div>
     <section class="editor-bar panel">
       <div class="editor-speak">
         <button type="button" class="ghost" data-action="edit-speak" ${draft ? '' : 'disabled'}>${MIC_ICON}<span>Speak or type changes</span></button>
@@ -652,8 +688,18 @@ async function saveEdit() {
         continue;
       }
       // Weekly versions: a whole group or one weekday, or (for a specific day) that day's weekday.
+      // Only the part that changed is written. If just the priorities changed, each weekday keeps its own tasks;
+      // if just the tasks changed, each weekday keeps its own priorities.
+      const itemsChanged = normItems(d.items) !== d.originalItems;
+      const prioritiesChanged = priorities !== d.originalPriorities;
+      const from = startKeyFor(key, d);
       const days = key.startsWith('day:') ? [parseDateKey(key.slice(4)).getDay()] : kindDays(key);
-      for (const dow of days) await saveWeekdayVersion(uid, dow, startKeyFor(key, d), items, priorities);
+      for (const dow of days) {
+        const fromDate = parseDateKey(from);
+        const dayItems = itemsChanged ? items : sortItems(weekdaySchedule(dow, fromDate).map(pickItem));
+        const dayPriorities = prioritiesChanged ? priorities : weekdayPriorities(dow, fromDate);
+        await saveWeekdayVersion(uid, dow, from, dayItems, dayPriorities);
+      }
     }
     state.edit = null;
     render();
@@ -735,13 +781,24 @@ function notesHTML(text) {
     .join('')}</ul>`;
 }
 
-/** Priorities as a bullet list; a "---" line becomes a separator line at that spot. */
-function prioritiesListHTML(text) {
-  return `<ul class="notes-list">${text
+/** Priorities as a simple checklist; a "---" line becomes a separator line at that spot. */
+const PREVIEW_SHAPES = ['3', '4', '9', '10', '11', '12', '13', '14', '15', '16'];
+const DEFAULT_SHAPE = '15';
+
+/** TEMPORARY: ?shape=N shows one previewed checkbox shape; ?shape=all shows every one of them. */
+function previewShapes() {
+  const n = new URLSearchParams(location.search).get('shape');
+  if (n === 'all') return PREVIEW_SHAPES;
+  // The star is the checkbox shape the schedule page uses, unless a preview is asked for.
+  return PREVIEW_SHAPES.includes(n) ? [n] : [DEFAULT_SHAPE];
+}
+
+function prioritiesListHTML(text, shape = null) {
+  return `<ul class="notes-list check-list${shape ? ` shape-${shape}` : ''}">${text
     .split('\n')
     .map((l) => (l === PRIORITY_RULE
       ? '<li class="rule" aria-hidden="true"></li>'
-      : `<li>${esc(l.replace(/^•\s?/, ''))}</li>`))
+      : `<li class="check"><label><input type="checkbox" /><span class="tick" aria-hidden="true"></span><span class="check-text">${esc(l.replace(/^•\s?/, ''))}</span></label></li>`))
     .join('')}</ul>`;
 }
 
@@ -751,14 +808,15 @@ function prioritiesListHTML(text) {
  */
 function prioritiesHTML(text) {
   if (!text) return '';
-  return `
+  return previewShapes().map((shape) => `
+    ${shape && location.search.includes('shape=') ? `<p class="preview-caption">Shape ${shape}</p>` : ''}
     <div class="timeline priorities-row" aria-label="Day priorities">
       <div class="slot priorities-slot">
         <div class="priorities-label">Day Priorities</div>
         <div class="priorities-gap" aria-hidden="true"></div>
-        <article class="task priorities-card">${prioritiesListHTML(formatNotes(text))}</article>
+        <article class="task priorities-card">${prioritiesListHTML(formatNotes(text), shape)}</article>
       </div>
-    </div>`;
+    </div>`).join('');
 }
 
 const STATUS_TAG = {
@@ -1031,13 +1089,13 @@ async function saveCheckedSchedule() {
   try {
     const uid = state.user.uid;
     for (const w of p.writes) {
+      // Applying a pasted schedule changes only the tasks: the priorities stay as they are.
       if (w.type === 'day') {
-        // Without a Priorities: line, the date keeps the priorities it has now.
-        const priorities = w.priorities ?? (await currentDay(w.date)).priorities;
+        const priorities = (await currentDay(w.date)).priorities;
         await saveDayFull(uid, w.date, w.items, priorities);
       } else {
         for (const dow of w.dows) {
-          const priorities = w.priorities ?? weekdayPriorities(dow, parseDateKey(w.from));
+          const priorities = weekdayPriorities(dow, parseDateKey(w.from));
           await saveWeekdayVersion(uid, dow, w.from, w.items, priorities);
         }
       }
@@ -1370,6 +1428,16 @@ const handlers = {
     currentDraft()?.items.splice(Number(el.dataset.idx), 1);
     render();
   },
+  'prio-add': () => addPriorityLine(''),
+  'prio-rule': () => addPriorityLine(PRIORITY_RULE),
+  'prio-del': (el) => {
+    const d = currentDraft();
+    if (!d) return;
+    const lines = (d.priorities ?? '').split('\n');
+    lines.splice(Number(el.dataset.pidx), 1);
+    d.priorities = lines.join('\n');
+    render();
+  },
   'edit-clear-deadline': (el) => {
     const item = currentDraft()?.items[Number(el.dataset.idx)];
     if (item) delete item.deadline;
@@ -1454,11 +1522,16 @@ captureDialog.addEventListener('close', () => {
 // Editor fields live inside #app, which is re-rendered; one listener on it survives re-renders.
 app.addEventListener('input', (e) => {
   const t = e.target;
-  if (!state.edit || !t.dataset.f) return;
+  if (!state.edit || (!t.dataset.f && t.dataset.prio === undefined)) return;
   const d = currentDraft();
   if (!d) return;
-  if (t.dataset.f === 'priorities') d.priorities = t.value;
-  else setItemField(d.items[Number(t.dataset.idx)], t.dataset.f, t.value);
+  if (t.dataset.prio !== undefined) {
+    const lines = (d.priorities ?? '').split('\n');
+    lines[Number(t.dataset.prio)] = t.value;
+    d.priorities = lines.join('\n');
+    return;
+  }
+  if (t.dataset.f) setItemField(d.items[Number(t.dataset.idx)], t.dataset.f, t.value);
 });
 
 /** Sets a field; for a start-only task (end equal to start) the end follows the start. */
