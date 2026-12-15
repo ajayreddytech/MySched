@@ -579,12 +579,12 @@ button { font: inherit; }
   font-weight: 800;
   line-height: 1;
 }
-.check-list input:checked ~ .tick { background: var(--mint); }
+.check-list input:checked ~ .tick { background: var(--mint); opacity: 0.3; }
 .check-list input:checked ~ .tick::after { content: "✓"; }
 .check-list input:checked ~ .check-text {
   text-decoration: line-through;
   color: var(--ink-3, var(--ink-2));
-  opacity: 0.7;
+  opacity: 0.3;
 }
 .check-list input:focus-visible ~ .tick { outline: 2px solid var(--sun); outline-offset: 2px; }
 
