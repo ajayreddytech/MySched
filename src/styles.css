@@ -553,8 +553,8 @@ button { font: inherit; }
   right: 6px;
   padding: 0 6px 4px;
   border-radius: 6px;
-  background: var(--mint);
-  color: #04190f;
+  background: rgba(125, 255, 179, 0.8);
+  color: rgba(4, 25, 15, 0.8);
   font-family: 'Pacifico', cursive;
   font-weight: 400;
   font-size: 0.85rem;
@@ -1207,6 +1207,8 @@ fieldset.apply legend { padding: 0 6px; font-weight: 700; color: var(--mint); }
   .priorities-card .notes-list { margin-top: 0; }
   .priorities-card .check-list li.check:first-child label { padding-top: 0; }
   .priorities-boxes { gap: 5px; }
+  /* Mobile only: the Morning and Evening tags are a little smaller, in font and in size. */
+  .box-tag { font-size: 0.72rem; padding: 0 4px 3px; border-radius: 5px; top: 4px; right: 2px; }
   .long { display: none; }
   .short { display: inline; }
   .topbar { padding: 10px 14px; gap: 8px; }
