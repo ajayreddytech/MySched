@@ -225,6 +225,11 @@ export function saveDayExtras(uid, key, extras) {
   return setDoc(dayRef(uid, key), { extras, updatedAt: serverTimestamp() }, { merge: true });
 }
 
+/** Sets only the day's own priorities (used when a box tag is changed on a day that has its own list). */
+export function saveDayPriorities(uid, key, priorities) {
+  return setDoc(dayRef(uid, key), { priorities, updatedAt: serverTimestamp() }, { merge: true });
+}
+
 export function deleteDayOverride(uid, key) {
   return deleteDoc(dayRef(uid, key));
 }

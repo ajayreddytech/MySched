@@ -20,6 +20,7 @@ import {
   saveDayChanges,
   saveDayFull,
   saveDayExtras,
+  saveDayPriorities,
   clearDayPrioritiesFrom,
   loadDay,
 } from './firebase.js';
@@ -34,6 +35,12 @@ import {
   pickItem,
   pickPriorities,
   PRIORITY_RULE,
+  EXTRAS_MARK,
+  TODAY_MARK,
+  isRule,
+  ruleLabel,
+  savedBoxIndex,
+  setSegmentLabel,
   mergeDayDoc,
   pickChange,
   scheduleVersionFor,
@@ -673,12 +680,19 @@ function addPriorityLine(line) {
  * Rows are the lines of the draft's priorities; a "---" row is a separator line.
  */
 function prioritiesEditHTML(priorities) {
-  const rows = (priorities ?? '').split('\n').map((line, i) => (line === PRIORITY_RULE
+  const rows = (priorities ?? '').split('\n').map((line, i) => (isRule(line)
     ? `
       <li class="prio-row rule-row">
         <span class="rule-line" aria-hidden="true"></span>
         <button type="button" class="icon-btn small prio-grip" data-grip="${i}" aria-label="Drag to reorder separator line" title="Drag to reorder">${GRIP_ICON}</button>
         <button type="button" class="icon-btn small prio-del" data-action="prio-del" data-pidx="${i}" aria-label="Delete separator line" title="Delete">${TRASH_ICON}</button>
+      </li>`
+    : line === EXTRAS_MARK
+    ? `
+      <li class="prio-row extras-row">
+        <span class="extras-label">Day priorities go here</span>
+        <button type="button" class="icon-btn small prio-grip" data-grip="${i}" aria-label="Drag to reorder day priorities marker" title="Drag to reorder">${GRIP_ICON}</button>
+        <button type="button" class="icon-btn small prio-del" data-action="prio-del" data-pidx="${i}" aria-label="Delete day priorities marker" title="Delete">${TRASH_ICON}</button>
       </li>`
     : `
       <li class="prio-row">
@@ -695,6 +709,7 @@ function prioritiesEditHTML(priorities) {
       <div class="prio-add">
         <button type="button" class="ghost" data-action="prio-add">+ Add priority</button>
         <button type="button" class="ghost" data-action="prio-rule">+ Separator line</button>
+        <button type="button" class="ghost" data-action="prio-extras">+ Day priorities here</button>
       </div>
     </section>`;
 }
@@ -943,6 +958,43 @@ function prioritiesListHTML(text, shape = null, checked = []) {
     .join('')}</ul>`;
 }
 
+/** The day priorities as boxes: each box ends at a "---" break line, and the next box starts after a small gap. */
+/** The tag of a middle box: a button to click (type a name, or clear it), or the input while it is being edited. */
+function boxTagEditHTML(k, label, fallback = '+ tag') {
+  if (state.boxTagEdit === k) {
+    return `<input type="text" class="box-tag box-tag-input" data-box-tag="${k}" value="${esc(label)}" maxlength="20" placeholder="${esc(fallback)}" aria-label="Tag for this box" />`;
+  }
+  const shown = label ? label.charAt(0).toUpperCase() + label.slice(1) : fallback;
+  return `<button type="button" class="box-tag box-tag-btn" data-action="box-tag-edit" data-box="${k}" aria-label="Edit the tag for this box" title="Click to edit the tag">${esc(shown)}</button>`;
+}
+
+function prioritiesBoxesHTML(text, shape, checked) {
+  if (!text) return '<article class="task priorities-card"></article>';
+  const segments = [{ today: false, label: '', lines: [] }];
+  for (const l of String(text).replace(/\r/g, '').split('\n')) {
+    if (isRule(l)) segments.push({ today: false, label: ruleLabel(l), lines: [] });
+    else if (l === TODAY_MARK) segments[segments.length - 1].today = true;
+    else segments[segments.length - 1].lines.push(l);
+  }
+  // Each box's tag is set by its segment number (its position in the text, see setSegmentLabel), so it can be edited.
+  const filled = segments
+    .map((s, idx) => ({ ...s, idx, lines: formatNotes(s.lines.join('\n')).split('\n').filter(Boolean) }))
+    .filter((s) => s.lines.length);
+  // The "+" box is tagged Today's. Of the other boxes, the first is the morning and the last is the evening.
+  // Every tag can be edited; a box with no tag of its own shows its default name.
+  const fixed = filled.filter((s) => !s.today);
+  const boxes = filled.map((s) => {
+    const body = prioritiesListHTML(s.lines.join('\n'), shape, checked);
+    let tag;
+    if (s.today) tag = boxTagEditHTML(s.idx, s.label, "Today's");
+    else if (s === fixed[0]) tag = boxTagEditHTML(s.idx, s.label, 'Morning');
+    else if (s === fixed[fixed.length - 1]) tag = boxTagEditHTML(s.idx, s.label, 'Evening');
+    else tag = boxTagEditHTML(s.idx, s.label);
+    return `<article class="task priorities-card">${tag}${body}</article>`;
+  });
+  return boxes.length ? boxes.join('') : '<article class="task priorities-card"></article>';
+}
+
 /** The delete icon for one row of the day priorities pop-up. */
 function todayDelHTML(idx) {
   return `<button type="button" class="icon-btn small prio-del" data-action="today-row-del" data-ridx="${idx}" aria-label="Delete priority ${idx + 1}" title="Delete">${TRASH_ICON}</button>`;
@@ -951,7 +1003,7 @@ function todayDelHTML(idx) {
 /** The pop-up: all of this date's priorities as editable rows (drag to reorder, delete), then a box for new ones. */
 function todayModalHTML(p) {
   const grip = (idx) => `<button type="button" class="icon-btn small prio-grip" data-grip="${idx}" aria-label="Drag to reorder priority ${idx + 1}" title="Drag to reorder">${GRIP_ICON}</button>`;
-  const rows = p.rows.map(({ t: line }, idx) => (line === PRIORITY_RULE
+  const rows = p.rows.map(({ t: line }, idx) => (isRule(line)
     ? `<div class="today-row"><span class="rule-line" aria-hidden="true"></span>${grip(idx)}${todayDelHTML(idx)}</div>`
     : `<div class="today-row"><input type="text" data-today-row="${idx}" value="${esc(line.replace(/^•\s?/, ''))}" aria-label="Priority ${idx + 1}" />${grip(idx)}${todayDelHTML(idx)}</div>`)).join('');
   return `
@@ -986,7 +1038,7 @@ function prioritiesHTML(text, checked = []) {
       <div class="slot priorities-slot">
         <div class="priorities-label"><span class="pl-deco pl-dot pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-down" aria-hidden="true"></span><span class="pl-deco pl-dot pl-down" aria-hidden="true"></span>Day Priorities${add}</div>
         <div class="priorities-gap" aria-hidden="true"></div>
-        <article class="task priorities-card">${text ? prioritiesListHTML(formatNotes(text), shape, checked) : ''}</article>
+        <div class="priorities-boxes">${prioritiesBoxesHTML(text, shape, checked)}</div>
       </div>
     </div>`).join('') + modal;
 }
@@ -1020,7 +1072,7 @@ function timelineHTML(items, today, nowMin, checkedNotes = []) {
               </div>
               <div class="spine" aria-hidden="true"><span class="dot"></span></div>
               <article class="task">
-                <h2>${esc(i.title)}</h2>
+                <h2>${esc(i.title)}${slotLengthText(i)}</h2>
                 ${notesHTML(i, checkedNotes)}
                 ${i.deadline ? `<p class="deadline-tag">Deadline: ${esc(formatDayShort(parseDateKey(i.deadline)))}</p>` : ''}
                 ${STATUS_TAG[i.status] || ''}
@@ -1029,6 +1081,17 @@ function timelineHTML(items, today, nowMin, checkedNotes = []) {
         })
         .join('')}
     </ol>`;
+}
+
+/** A time slot is an item whose name contains the word "slot". Its length goes in brackets: "Slot (2 hours)". */
+function slotLengthText(item) {
+  if (!/\bslot\b/i.test(item.title || '') || !item.end || item.end === item.start) return '';
+  let mins = toMinutes(item.end) - toMinutes(item.start);
+  if (mins <= 0) mins += 24 * 60; // runs past midnight
+  if (mins < 60) return ` (${mins} ${mins === 1 ? 'Min' : 'Mins'})`;
+  const hours = mins / 60;
+  const text = Number.isInteger(hours) ? String(hours) : hours.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  return ` (${text} ${hours === 1 ? 'Hr' : 'Hrs'})`;
 }
 
 /* ---------- Auth & day actions ---------- */
@@ -1660,6 +1723,12 @@ const handlers = {
   },
   'prio-add': () => addPriorityLine(''),
   'prio-rule': () => addPriorityLine(PRIORITY_RULE),
+  'prio-extras': () => addPriorityLine(EXTRAS_MARK),
+  'box-tag-edit': (el) => {
+    state.boxTagEdit = Number(el.dataset.box);
+    render();
+    app.querySelector('[data-box-tag]')?.select();
+  },
   'prio-del': (el) => {
     const d = currentDraft();
     if (!d) return;
@@ -1864,9 +1933,48 @@ app.addEventListener('change', (e) => {
   if (t.dataset.action === 'edit-when') setDraftOption({ when: t.value });
   if (t.dataset.action === 'edit-pick') setDraftOption({ [t.dataset.field]: t.value });
   if (t.dataset.f === 'deadline') render(); // shows or hides the "Clear deadline" button
+  if (t.dataset.boxTag !== undefined) saveBoxTag(Number(t.dataset.boxTag), t.value);
   if (t.dataset.done !== undefined) setPriorityChecked(t.dataset.done, t.checked);
   if (t.dataset.note !== undefined) setNoteChecked(t.dataset.note, t.checked);
 });
+
+// Enter finishes a box tag. Leaving the tag box without a change closes it.
+app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset?.boxTag !== undefined) e.target.blur();
+});
+app.addEventListener('focusout', (e) => {
+  if (e.target.dataset?.boxTag !== undefined && state.boxTagEdit !== undefined) {
+    state.boxTagEdit = undefined;
+    render();
+  }
+});
+
+/**
+ * Saves the tag of one middle box. It changes the weekly list, so every day that uses that list shows it.
+ * A day with its own priorities keeps its own list, so the tag is saved there instead.
+ */
+async function saveBoxTag(k, label) {
+  state.boxTagEdit = undefined;
+  const date = state.viewDate;
+  const key = dateKey(date);
+  try {
+    // The box is found by its content in the saved text, because the shown text can move boxes (the "+" extras).
+    const shown = resolveDay(baseFor(date), state.dayDoc, basePriorities(date)).priorities;
+    if (state.dayDoc?.priorities !== undefined) {
+      const at = savedBoxIndex(shown, state.dayDoc.priorities, k);
+      if (at < 0) toast("This box's tag can't be saved.");
+      else await saveDayPriorities(state.user.uid, key, setSegmentLabel(state.dayDoc.priorities, at, label));
+    } else {
+      const v = versionFor(state.versions || [], date.getDay(), key);
+      const at = v ? savedBoxIndex(shown, v.priorities ?? '', k) : -1;
+      if (at < 0) toast("This box's tag can't be saved.");
+      else await saveWeekdayVersion(state.user.uid, date.getDay(), v.from, v.items, setSegmentLabel(v.priorities ?? '', at, label));
+    }
+  } catch (err) {
+    fail(err);
+  }
+  render();
+}
 
 /* ---------- Helpers ---------- */
 

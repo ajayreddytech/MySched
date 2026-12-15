@@ -45,21 +45,90 @@ export function pickChange(c) {
 /** A line of three or more dashes in the priorities is a separator line, not a bullet. */
 export const PRIORITY_RULE = '---';
 
-/** Where the "+" priorities go: between the first two separator lines (before the second). With fewer than two, the end. */
-export function zoneIndex(lines) {
-  const rules = lines.flatMap((l, i) => (l === PRIORITY_RULE ? [i] : []));
-  return rules.length >= 2 ? rules[1] : lines.length;
+/** A separator line, with or without a tag after it ("---" or "---Lunch"). */
+export const isRule = (l) => /^-{3,}/.test(l);
+
+/** The tag on a separator line ("---Lunch" gives "Lunch"), or '' when it has none. */
+export const ruleLabel = (l) => l.replace(/^-+/, '').trim();
+
+/**
+ * The boxes of a priorities text, in the order they show: each box is the text between separator lines.
+ * Markers are not items. Each box lists its formatted item lines and its first one is its identity.
+ */
+function boxesOf(text) {
+  const boxes = [{ today: false, label: '', lines: [] }];
+  for (const l of String(text ?? '').split('\n')) {
+    if (!l) continue;
+    if (isRule(l)) boxes.push({ today: false, label: ruleLabel(l), lines: [] });
+    else if (l === TODAY_MARK) boxes[boxes.length - 1].today = true;
+    else if (l !== EXTRAS_MARK) boxes[boxes.length - 1].lines.push(l);
+  }
+  return boxes.map((b, idx) => ({
+    idx,
+    today: b.today,
+    label: b.label,
+    lines: formatNotes(b.lines.join('\n')).split('\n').filter(Boolean),
+  }));
 }
 
-/** The day's own priority lines with the "+" extras placed between the two separator lines. */
-export function placeExtras(own, extras) {
-  if (!extras.length) {
-    // No "+" priorities for this day: the two separator lines around the space are not shown.
-    const rules = own.flatMap((l, i) => (l === PRIORITY_RULE ? [i] : []));
-    return own.filter((_, i) => !rules.slice(0, 2).includes(i));
+/**
+ * Finds the box in the saved text that is shown as box k of the displayed text, and returns its index in the saved text
+ * (-1 when there is none, e.g. the "+" box). Boxes are matched by their first item and by which one of those they are,
+ * because the display can move the "+" extras box and so shift the box numbers.
+ */
+export function savedBoxIndex(displayText, savedText, k) {
+  const shown = boxesOf(displayText);
+  const target = shown.find((b) => b.idx === k);
+  if (!target || target.today || !target.lines.length) return -1;
+  const first = target.lines[0];
+  const occurrence = shown.filter((b) => !b.today && b.idx < k && b.lines[0] === first).length;
+  const saved = boxesOf(savedText).filter((b) => b.lines.length && b.lines[0] === first);
+  return saved[occurrence]?.idx ?? -1;
+}
+
+/**
+ * Sets the tag of segment i (the text between separator lines; 0 = before the first one) by writing it on
+ * the separator line before that segment. An empty label removes the tag. Segment 0 gets a new separator line.
+ */
+export function setSegmentLabel(priorities, i, label) {
+  const typed = String(label ?? '').replace(/[\r\n]+/g, ' ').replace(/^-+/, '').trim().slice(0, 20);
+  const clean = typed.charAt(0).toUpperCase() + typed.slice(1);
+  const text = clean ? `${PRIORITY_RULE}${clean}` : PRIORITY_RULE;
+  const lines = String(priorities ?? '').split('\n');
+  // Segment i is the text after the i-th separator line (segment 0 is the text before the first one).
+  if (i === 0) {
+    // Segment 0 has no separator line before it, so a tag adds one at the top; an empty tag adds nothing.
+    if (clean) lines.unshift(text);
+    return lines.join('\n');
   }
-  const i = zoneIndex(own);
-  return [...own.slice(0, i), ...extras, ...own.slice(i)];
+  let seen = 0;
+  for (let n = 0; n < lines.length; n += 1) {
+    if (isRule(lines[n])) {
+      seen += 1;
+      if (seen === i) {
+        lines[n] = text;
+        break;
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+/** A line in the editor that marks where the "+" priorities box goes. It is never shown itself. */
+export const EXTRAS_MARK = '+++';
+/** Put on the line just before the "+" extras, so the schedule page can tag their box "Today". Never shown itself. */
+export const TODAY_MARK = '+++today';
+
+/**
+ * The day's own priority lines with the "+" extras as their own box, at the marker line.
+ * With no marker, the extras box goes at the end. Each break line ends a box on the schedule page.
+ */
+export function placeExtras(own, extras) {
+  const at = own.indexOf(EXTRAS_MARK);
+  const before = (at >= 0 ? own.slice(0, at) : own).filter((l) => l !== EXTRAS_MARK);
+  const after = at >= 0 ? own.slice(at + 1).filter((l) => l !== EXTRAS_MARK) : [];
+  if (!extras.length) return [...before, ...after];
+  return [...before, PRIORITY_RULE, TODAY_MARK, ...extras, PRIORITY_RULE, ...after];
 }
 
 /**
@@ -72,7 +141,11 @@ export function pickPriorities(raw) {
     .split(/[;\n]/)
     .map((l) => l.trim())
     .filter(Boolean)
-    .map((l) => (/^-{3,}$/.test(l) ? PRIORITY_RULE : `• ${l.replace(/^[-*•]\s*/, '').trim()}`))
+    .map((l) => {
+      if (isRule(l)) return ruleLabel(l) ? `${PRIORITY_RULE}${ruleLabel(l)}` : PRIORITY_RULE;
+      if (l === EXTRAS_MARK) return EXTRAS_MARK;
+      return `• ${l.replace(/^[-*•]\s*/, '').trim()}`;
+    })
     .filter((l) => l !== '• ');
   return formatNotes(lines.join('\n'));
 }
