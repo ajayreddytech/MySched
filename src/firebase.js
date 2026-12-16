@@ -29,7 +29,7 @@ import {
   where,
   documentId,
 } from 'firebase/firestore';
-import { mergeDayDoc } from './lib/schedule.js';
+import { mergeDayDoc, SECOND_BOX_TAG } from './lib/schedule.js';
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -230,9 +230,42 @@ export function saveDayExtras(uid, key, extras) {
   return setDoc(dayRef(uid, key), { extras, updatedAt: serverTimestamp() }, { merge: true });
 }
 
-/** Sets the tag of the "+" priorities box for one date. It is kept with that date, so every signed-in device shows it. */
-export function saveDayExtrasLabel(uid, key, label) {
-  return setDoc(dayRef(uid, key), { extrasLabel: label, updatedAt: serverTimestamp() }, { merge: true });
+/* ---------- Tag of the "+" priorities box: users/{uid}/settings/todayTag { label }. The same on every day. ---------- */
+
+function todayTagRef(uid) {
+  return doc(db, 'users', uid, 'settings', 'todayTag');
+}
+
+/** Calls back with the tag of the "+" box ('' when none is set). */
+export function watchTodayTag(uid, onData, onError) {
+  return onSnapshot(
+    todayTagRef(uid),
+    (snap) => onData(snap.exists() ? snap.data().label ?? '' : ''),
+    onError,
+  );
+}
+
+export function saveTodayTag(uid, label) {
+  return setDoc(todayTagRef(uid), { label, updatedAt: serverTimestamp() });
+}
+
+/* ---------- Tag of the second box: users/{uid}/settings/secondBoxTag { label }. The same on every day. ---------- */
+
+function secondTagRef(uid) {
+  return doc(db, 'users', uid, 'settings', 'secondBoxTag');
+}
+
+/** Calls back with the tag of the second box (the default until one is set). */
+export function watchSecondTag(uid, onData, onError) {
+  return onSnapshot(
+    secondTagRef(uid),
+    (snap) => onData(snap.exists() ? snap.data().label ?? '' : SECOND_BOX_TAG),
+    onError,
+  );
+}
+
+export function saveSecondTag(uid, label) {
+  return setDoc(secondTagRef(uid), { label, updatedAt: serverTimestamp() });
 }
 
 /** Sets only the day's own priorities (used when a box tag is changed on a day that has its own list). */

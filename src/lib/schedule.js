@@ -151,6 +151,15 @@ export function isTodayBox(displayText, k) {
   return boxesOf(displayText).some((b) => b.idx === k && b.today);
 }
 
+/** The tag the second box of a day shows when none is set. */
+export const SECOND_BOX_TAG = 'Sankalpas';
+
+/** True when box k of the displayed text is the day's second box (the "+" box does not count). */
+export function isSecondBox(displayText, k) {
+  const fixed = boxesOf(displayText).filter((b) => !b.today && b.lines.length);
+  return fixed[1]?.idx === k;
+}
+
 /**
  * Day priorities as typed or pasted: separated by semicolons or new lines, each becomes one bullet.
  * A "---" becomes a separator line at that spot.
@@ -216,11 +225,11 @@ export function scheduleVersionFor(versions, dow, key) {
  * The schedule to show for one day, with a status on each item for display.
  * basePriorities: the weekday's priorities, used when the day has none of its own.
  */
-export function resolveDay(standard, dayDoc, basePriorities = '') {
+export function resolveDay(standard, dayDoc, basePriorities = '', todayLabel = '') {
   const base = sortItems(standard.map(pickItem));
   // The day's own priorities, with the "+" extras between the two separator lines.
   const lines = (s) => String(s ?? '').split('\n').filter(Boolean);
-  const priorities = placeExtras(lines(dayDoc?.priorities ?? basePriorities), lines(dayDoc?.extras), dayDoc?.extrasLabel ?? '').join('\n');
+  const priorities = placeExtras(lines(dayDoc?.priorities ?? basePriorities), lines(dayDoc?.extras), todayLabel).join('\n');
   if (!dayDoc) {
     return { custom: false, priorities, items: base.map((i) => ({ ...i, status: 'standard' })) };
   }
@@ -250,7 +259,6 @@ export function mergeDayDoc(existing, mode, rows) {
   const keep = {};
   if (existing?.priorities !== undefined) keep.priorities = existing.priorities;
   if (existing?.extras !== undefined) keep.extras = existing.extras;
-  if (existing?.extrasLabel !== undefined) keep.extrasLabel = existing.extrasLabel;
   if (mode === 'day-full') {
     return {
       mode: 'full',

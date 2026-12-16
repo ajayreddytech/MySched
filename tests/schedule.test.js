@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDay, mergeDayDoc, findOverlaps, scheduleVersionFor, pickPriorities, versionFor, savedBoxIndex, setSegmentLabel } from '../src/lib/schedule.js';
+import { resolveDay, mergeDayDoc, findOverlaps, scheduleVersionFor, pickPriorities, versionFor, savedBoxIndex, setSegmentLabel, isSecondBox } from '../src/lib/schedule.js';
 
 const standard = [
   { start: '09:00', end: '10:00', title: 'Gym', description: '' },
@@ -141,26 +141,29 @@ test('a line of dashes in the priorities is a separator line where it is written
 });
 
 test('the "+" extras box takes its saved tag, and shows "Today" by default', () => {
-  const tagged = resolveDay(standard, { mode: 'patch', changes: [], extras: '• Call Sam', extrasLabel: 'urgent' }, '• Gym');
+  const tagged = resolveDay(standard, { mode: 'patch', changes: [], extras: '• Call Sam' }, '• Gym', 'urgent');
   assert.match(tagged.priorities, /^• Gym\n---Urgent\n\+\+\+today\n• Call Sam\n---$/);
   const untagged = resolveDay(standard, { mode: 'patch', changes: [], extras: '• Call Sam' }, '• Gym');
   assert.match(untagged.priorities, /^• Gym\n---\n\+\+\+today\n• Call Sam\n---$/);
 });
 
-test('saving a day keeps the tag of its "+" box', () => {
-  const existing = { mode: 'patch', changes: [], extras: '• Call Sam', extrasLabel: 'Urgent' };
-  const merged = mergeDayDoc(existing, 'day-patch', [{ op: 'set', start: '09:00', end: '10:30', title: 'New', description: '' }]);
-  assert.equal(merged.extrasLabel, 'Urgent');
-});
-
 test('a tag on the box after the "+" box shows there, and saving it again changes that same box', () => {
   // The separator before the "+" marker belongs to the box after the "+" box (here: Evening).
   const saved = '• Gym\n---Hjg\n+++\n• Gist News\n• Deep Sleep';
-  const shown = resolveDay([], { priorities: saved, extras: '• Call Sam', extrasLabel: 'Kjh' }, '').priorities;
+  const shown = resolveDay([], { priorities: saved, extras: '• Call Sam' }, '', 'Kjh').priorities;
   assert.equal(shown, '• Gym\n---\n---Kjh\n+++today\n• Call Sam\n---Hjg\n• Gist News\n• Deep Sleep');
   // Saving the Evening box writes the line that the schedule page shows as its tag.
   const at = savedBoxIndex(shown, saved, 3);
   const written = setSegmentLabel(saved, at, 'Dinner');
-  const after = resolveDay([], { priorities: written, extras: '• Call Sam', extrasLabel: 'Kjh' }, '').priorities;
+  const after = resolveDay([], { priorities: written, extras: '• Call Sam' }, '', 'Kjh').priorities;
   assert.ok(after.includes('---Dinner\n• Gist News'));
+});
+
+test('the second box is the second box that is not the "+" box', () => {
+  const text = '---Morning\n• Gym\n---\n• Report\n---Evening\n• Walk\n+++\n• Call Sam';
+  const shown = resolveDay([], { priorities: text.replace('+++\n', '') }, '', '').priorities;
+  // Boxes: 1 Morning (Gym), 2 Report, 3 Evening (Walk), and the "+" box is not a fixed box
+  assert.equal(isSecondBox(shown, 2), true);
+  assert.equal(isSecondBox(shown, 1), false);
+  assert.equal(isSecondBox(shown, 3), false);
 });

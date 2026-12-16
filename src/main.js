@@ -20,7 +20,10 @@ import {
   saveDayChanges,
   saveDayFull,
   saveDayExtras,
-  saveDayExtrasLabel,
+  watchTodayTag,
+  saveTodayTag,
+  watchSecondTag,
+  saveSecondTag,
   saveDayPriorities,
   clearDayPrioritiesFrom,
   loadDay,
@@ -43,6 +46,8 @@ import {
   savedBoxIndex,
   setSegmentLabel,
   isTodayBox,
+  isSecondBox,
+  SECOND_BOX_TAG,
   cleanTag,
   mergeDayDoc,
   pickChange,
@@ -105,6 +110,10 @@ const state = {
   versions: undefined, // dated weekday schedules: undefined = loading; array of { dow, from, items }
   startDate: undefined, // first day the schedule was used ('YYYY-MM-DD'): undefined = loading
   dayDoc: undefined, // undefined = loading; null = no override; object = override
+  todayTag: '', // the tag of the "+" priorities box, the same on every day ('' = "Today's")
+  unsubTodayTag: null,
+  secondTag: SECOND_BOX_TAG, // the tag of the second box, the same on every day
+  unsubSecondTag: null,
   checked: [], // texts of the day priorities ticked off on the viewed date (synced across devices)
   checkedNotes: [], // keys ("start|note") of the task notes ticked off on the viewed date (synced)
   addPriorities: null, // the day priorities pop-up: { rows, text }; null = closed
@@ -153,6 +162,8 @@ function subscribe() {
   state.unsubVersions?.();
   state.unsubStart?.();
   state.unsubDay?.();
+  state.unsubTodayTag?.();
+  state.unsubSecondTag?.();
   state.unsubChecks?.();
   state.standard = null;
   state.weekend = undefined;
@@ -169,6 +180,10 @@ function subscribe() {
   state.unsubWeekly = [];
   state.unsubVersions = null;
   state.unsubStart = null;
+  state.unsubTodayTag = null;
+  state.todayTag = '';
+  state.unsubSecondTag = null;
+  state.secondTag = SECOND_BOX_TAG;
   state.unsubDay = null;
   if (!state.user) return;
   state.unsubStandard = watchStandard(
@@ -202,6 +217,16 @@ function subscribe() {
   state.unsubVersions = watchWeeklyVersions(
     state.user.uid,
     (versions) => { state.versions = versions; render(); },
+    fail,
+  );
+  state.unsubTodayTag = watchTodayTag(
+    state.user.uid,
+    (label) => { state.todayTag = label; render(); },
+    fail,
+  );
+  state.unsubSecondTag = watchSecondTag(
+    state.user.uid,
+    (label) => { state.secondTag = label; render(); },
     fail,
   );
   state.unsubStart = watchStartDate(
@@ -340,12 +365,12 @@ function renderMain() {
     app.innerHTML = navHTML(null) + `<div class="panel center empty">No data is available.</div>`;
     return;
   }
-  const day = resolveDay(baseFor(state.viewDate), state.dayDoc, basePriorities(state.viewDate));
+  const day = resolveDay(baseFor(state.viewDate), state.dayDoc, basePriorities(state.viewDate), state.todayTag);
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
   // The page is redrawn on every change; keep the pop-up's list where it was scrolled to.
   const scrollTop = app.querySelector('.today-rows')?.scrollTop ?? 0;
-  app.innerHTML = navHTML(day) + prioritiesHTML(day.priorities, state.checked)
+  app.innerHTML = navHTML(day) + prioritiesHTML(day.priorities, state.checked, state.secondTag)
     + timelineHTML(day.items, isToday(state.viewDate), nowMin, state.checkedNotes);
   const rows = app.querySelector('.today-rows');
   if (rows) rows.scrollTop = scrollTop;
@@ -532,7 +557,7 @@ async function loadDayDraft(e, key) {
     const dayDoc = await loadDay(state.user.uid, e.date);
     if (state.edit !== e) return; // editor was closed meanwhile
     const date = parseDateKey(e.date);
-    const day = resolveDay(baseFor(date), dayDoc, basePriorities(date));
+    const day = resolveDay(baseFor(date), dayDoc, basePriorities(date), state.todayTag);
     // The day's own priorities (not the extras added from the "+" pop-up), so saving here does not bake them in.
     e.drafts[key] = makeDraft(day.items.map(pickItem), true, dayDoc?.priorities ?? basePriorities(date));
   } catch (err) {
@@ -971,7 +996,7 @@ function boxTagEditHTML(k, label, fallback = '+ tag') {
   return `<button type="button" class="box-tag box-tag-btn" data-action="box-tag-edit" data-box="${k}" aria-label="Edit the tag for this box" title="Click to edit the tag">${esc(shown)}</button>`;
 }
 
-function prioritiesBoxesHTML(text, shape, checked) {
+function prioritiesBoxesHTML(text, shape, checked, secondLabel = '') {
   if (!text) return '<article class="task priorities-card"></article>';
   const segments = [{ today: false, label: '', lines: [] }];
   for (const l of String(text).replace(/\r/g, '').split('\n')) {
@@ -991,6 +1016,8 @@ function prioritiesBoxesHTML(text, shape, checked) {
     let tag;
     if (s.today) tag = boxTagEditHTML(s.idx, s.label, "Today's");
     else if (s === fixed[0]) tag = boxTagEditHTML(s.idx, s.label, 'Morning');
+    // The second box's tag is the same on every day, so it comes from the account, not from this day's text.
+    else if (s === fixed[1]) tag = boxTagEditHTML(s.idx, secondLabel);
     else if (s === fixed[fixed.length - 1]) tag = boxTagEditHTML(s.idx, s.label, 'Evening');
     else tag = boxTagEditHTML(s.idx, s.label);
     return `<article class="task priorities-card">${tag}${body}</article>`;
@@ -1027,7 +1054,7 @@ function todayModalHTML(p) {
  * The day's priorities, above the schedule. One row on the timeline grid: a filled "Day priorities" box in the
  * times column, and the bullet list in a card the same width as the task cards.
  */
-function prioritiesHTML(text, checked = []) {
+function prioritiesHTML(text, checked = [], secondLabel = '') {
   // The "+" below adds a priority to this date only, so the box is shown even when it is still empty.
   // The "+" is a green box like the Day Priorities box, placed just below it.
   const add = state.addPriorities === null
@@ -1041,7 +1068,7 @@ function prioritiesHTML(text, checked = []) {
       <div class="slot priorities-slot">
         <div class="priorities-label"><span class="pl-deco pl-dot pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-up" aria-hidden="true"></span><span class="pl-deco pl-line pl-down" aria-hidden="true"></span><span class="pl-deco pl-dot pl-down" aria-hidden="true"></span>Day Priorities${add}</div>
         <div class="priorities-gap" aria-hidden="true"></div>
-        <div class="priorities-boxes">${prioritiesBoxesHTML(text, shape, checked)}</div>
+        <div class="priorities-boxes">${prioritiesBoxesHTML(text, shape, checked, secondLabel)}</div>
       </div>
     </div>`).join('') + modal;
 }
@@ -1405,7 +1432,7 @@ async function currentDay(date) {
     ? state.dayDoc
     : await loadDay(state.user.uid, date);
   const day = parseDateKey(date);
-  return resolveDay(baseFor(day), dayDoc, basePriorities(day));
+  return resolveDay(baseFor(day), dayDoc, basePriorities(day), state.todayTag);
 }
 
 const toRow = ({ op, start, end, title, description, deadline }) => ({ op, start, end, title, description, deadline });
@@ -1988,10 +2015,13 @@ async function saveBoxTag(k, label) {
   const key = dateKey(date);
   try {
     // The box is found by its content in the saved text, because the shown text can move boxes (the "+" extras).
-    const shown = resolveDay(baseFor(date), state.dayDoc, basePriorities(date)).priorities;
+    const shown = resolveDay(baseFor(date), state.dayDoc, basePriorities(date), state.todayTag).priorities;
     if (isTodayBox(shown, k)) {
-      // The "+" box has no line of its own in the saved text, so its tag is kept on this date.
-      await saveDayExtrasLabel(state.user.uid, key, cleanTag(label));
+      // The "+" box tag is one setting for every day, so it is saved for the account.
+      await saveTodayTag(state.user.uid, cleanTag(label));
+    } else if (isSecondBox(shown, k)) {
+      // The second box's tag is one setting for every day, so it is saved for the account.
+      await saveSecondTag(state.user.uid, cleanTag(label));
     } else if (state.dayDoc?.priorities !== undefined) {
       const at = savedBoxIndex(shown, state.dayDoc.priorities, k);
       if (at < 0) toast("This box's tag can't be saved.");
