@@ -1911,7 +1911,8 @@ function boxTagNear(x, y) {
 }
 
 app.addEventListener('click', (e) => {
-  if (tagClickReplay || e.target.closest('.box-tag-btn')) return;
+  // Not while the "+" pop-up is open: its own buttons (delete, save) must get their clicks.
+  if (tagClickReplay || state.addPriorities !== null || e.target.closest('.box-tag-btn, .today-modal')) return;
   const tag = boxTagNear(e.clientX, e.clientY);
   if (!tag) return;
   // Stop the click here, so the checkbox row under the tag is not toggled, then replay it on the tag alone.
