@@ -5,13 +5,13 @@
 //   Days: Monday, Tuesday | Monday to Friday | Saturday and Sunday | all days   (a weekly schedule)
 //   From: 2026-11-24                                                              (optional, Days only; default today)
 //   Dates: 2026-11-24, 2026-11-27                                                 (instead of Days: for specific dates)
-//   Priorities: Finish report; Call Sam; Gym                                      (optional: the day's prime targets)
 //   09:00-10:30 | Task name | notes | deadline 2026-11-25                         (one line per task)
 //
+// Only tasks are written. Day priorities are never changed here: a Priorities: line is ignored with a note.
 // Any problem is reported with its line number. The caller saves nothing while there are errors.
 
 import { dateKey, parseDateKey, isValidDateKey, formatDayLong, formatTime } from './time.js';
-import { pickItem, pickPriorities, sortItems, findOverlaps, WEEKDAY_NAMES } from './schedule.js';
+import { pickItem, sortItems, findOverlaps, WEEKDAY_NAMES } from './schedule.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -186,8 +186,10 @@ export function parseStructured(text, today = new Date()) {
     warnings.push(`"${a.title}" and "${b.title}" overlap around ${formatTime(b.start)}.`);
   });
 
-  // Priorities are only written when the Priorities: line is there; otherwise the saved ones stay.
-  const priorities = headers.priorities ? pickPriorities(headers.priorities.value) : undefined;
+  // Day priorities are never changed by a pasted schedule. A Priorities: line is ignored, with a note.
+  if (headers.priorities) {
+    warnings.push(`Line ${headers.priorities.line} was not used: the Priorities: line is ignored. Day priorities are changed only in Edit schedules.`);
+  }
   const writes = [];
   if (headers.days && !headers.dates) {
     const days = parseDays(headers.days.value);
@@ -199,7 +201,7 @@ export function parseStructured(text, today = new Date()) {
       else if (f < todayKey) warnings.push(`The start date ${f} has passed, so the schedule starts today.`);
       else from = f;
     }
-    if (days.dows) writes.push({ type: 'weekly', dows: days.dows, from, items, priorities });
+    if (days.dows) writes.push({ type: 'weekly', dows: days.dows, from, items });
   } else if (headers.dates) {
     if (headers.from) errors.push(`Line ${headers.from.line}: "From" only works with Days:.`);
     const list = [...new Set(headers.dates.value.split(/[\s,]+/).filter(Boolean))];
@@ -207,7 +209,7 @@ export function parseStructured(text, today = new Date()) {
     for (const date of list) {
       if (!isRealDate(date)) errors.push(`Line ${headers.dates.line}: "${date}" is not a date. Use 2026-11-24.`);
       else if (date < todayKey) errors.push(`${date} has passed. Past days cannot be changed.`);
-      else writes.push({ type: 'day', date, items, priorities });
+      else writes.push({ type: 'day', date, items });
     }
   }
 
@@ -240,10 +242,7 @@ export function aiInstructions(today = new Date()) {
     'Optional, only with Days: ',
     'From: 2026-11-24            (the schedule starts on this date. Leave it out to start today)',
     '',
-    'Optional: the day\'s prime targets, shown as a bullet list. Separate them with semicolons. Write --- where a separator line should go:',
-    'Priorities: Finish report; Call Sam; Gym',
-    '',
-    'Then one line per task, with | between the parts:',
+    'Then one line per task, with | between the parts. Do not write any Priorities line: day priorities are not part of this.',
     'start-end | task name | notes',
     'Notes are optional. Separate several notes with semicolons: each note shows on its own line with a checkbox, so write them as plain text with no bullet marks. A start-only task is just: 13:00 | Call with Sam',
     'Times can be 09:00-10:30 or 9 am - 10:30 am. An end time before the start time means the task runs past midnight.',
@@ -251,7 +250,6 @@ export function aiInstructions(today = new Date()) {
     'Example:',
     'Days: Monday to Friday',
     'From: 2026-11-24',
-    'Priorities: Finish report; Call Sam; Gym',
     '06:00-07:00 | Gym | Bring water; wear shoes',
     '09:00-12:00 | Project report | Finish the summary; Send the draft',
     '13:00 | Call with Sam',

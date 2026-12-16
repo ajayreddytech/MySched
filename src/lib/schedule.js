@@ -90,9 +90,14 @@ export function savedBoxIndex(displayText, savedText, k) {
  * Sets the tag of segment i (the text between separator lines; 0 = before the first one) by writing it on
  * the separator line before that segment. An empty label removes the tag. Segment 0 gets a new separator line.
  */
-export function setSegmentLabel(priorities, i, label) {
+/** A box tag as it is stored: one line, no leading dashes, at most 20 characters, first letter capitalised. '' removes it. */
+export function cleanTag(label) {
   const typed = String(label ?? '').replace(/[\r\n]+/g, ' ').replace(/^-+/, '').trim().slice(0, 20);
-  const clean = typed.charAt(0).toUpperCase() + typed.slice(1);
+  return typed.charAt(0).toUpperCase() + typed.slice(1);
+}
+
+export function setSegmentLabel(priorities, i, label) {
+  const clean = cleanTag(label);
   const text = clean ? `${PRIORITY_RULE}${clean}` : PRIORITY_RULE;
   const lines = String(priorities ?? '').split('\n');
   // Segment i is the text after the i-th separator line (segment 0 is the text before the first one).
@@ -122,13 +127,20 @@ export const TODAY_MARK = '+++today';
 /**
  * The day's own priority lines with the "+" extras as their own box, at the marker line.
  * With no marker, the extras box goes at the end. Each break line ends a box on the schedule page.
+ * label: the tag of the extras box (its break line carries it), or '' for the default "Today's".
  */
-export function placeExtras(own, extras) {
+export function placeExtras(own, extras, label = '') {
   const at = own.indexOf(EXTRAS_MARK);
   const before = (at >= 0 ? own.slice(0, at) : own).filter((l) => l !== EXTRAS_MARK);
   const after = at >= 0 ? own.slice(at + 1).filter((l) => l !== EXTRAS_MARK) : [];
   if (!extras.length) return [...before, ...after];
-  return [...before, PRIORITY_RULE, TODAY_MARK, ...extras, PRIORITY_RULE, ...after];
+  const tag = cleanTag(label);
+  return [...before, tag ? `${PRIORITY_RULE}${tag}` : PRIORITY_RULE, TODAY_MARK, ...extras, PRIORITY_RULE, ...after];
+}
+
+/** True when box k of the displayed text is the "+" extras box. */
+export function isTodayBox(displayText, k) {
+  return boxesOf(displayText).some((b) => b.idx === k && b.today);
 }
 
 /**
@@ -200,7 +212,7 @@ export function resolveDay(standard, dayDoc, basePriorities = '') {
   const base = sortItems(standard.map(pickItem));
   // The day's own priorities, with the "+" extras between the two separator lines.
   const lines = (s) => String(s ?? '').split('\n').filter(Boolean);
-  const priorities = placeExtras(lines(dayDoc?.priorities ?? basePriorities), lines(dayDoc?.extras)).join('\n');
+  const priorities = placeExtras(lines(dayDoc?.priorities ?? basePriorities), lines(dayDoc?.extras), dayDoc?.extrasLabel ?? '').join('\n');
   if (!dayDoc) {
     return { custom: false, priorities, items: base.map((i) => ({ ...i, status: 'standard' })) };
   }
@@ -230,6 +242,7 @@ export function mergeDayDoc(existing, mode, rows) {
   const keep = {};
   if (existing?.priorities !== undefined) keep.priorities = existing.priorities;
   if (existing?.extras !== undefined) keep.extras = existing.extras;
+  if (existing?.extrasLabel !== undefined) keep.extrasLabel = existing.extrasLabel;
   if (mode === 'day-full') {
     return {
       mode: 'full',

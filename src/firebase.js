@@ -196,10 +196,15 @@ export async function loadDay(uid, key) {
   return snap.exists() ? snap.data() : null;
 }
 
-/** Replaces one whole day with the given list and priorities (used by the in-place editor). */
+/**
+ * Replaces one whole day's tasks. Its priorities are written only when a list is given, so a task-only save
+ * leaves the day's priorities exactly as they are.
+ */
 export function saveDayFull(uid, key, items, priorities) {
+  const data = { mode: 'full', items, updatedAt: serverTimestamp() };
+  if (priorities !== undefined) data.priorities = priorities;
   // Merged, so the other fields of the day are kept.
-  return setDoc(dayRef(uid, key), { mode: 'full', items, priorities, updatedAt: serverTimestamp() }, { merge: true });
+  return setDoc(dayRef(uid, key), data, { merge: true });
 }
 
 /**
@@ -223,6 +228,11 @@ export async function clearDayPrioritiesFrom(uid, fromKey) {
  */
 export function saveDayExtras(uid, key, extras) {
   return setDoc(dayRef(uid, key), { extras, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+/** Sets the tag of the "+" priorities box for one date. It is kept with that date, so every signed-in device shows it. */
+export function saveDayExtrasLabel(uid, key, label) {
+  return setDoc(dayRef(uid, key), { extrasLabel: label, updatedAt: serverTimestamp() }, { merge: true });
 }
 
 /** Sets only the day's own priorities (used when a box tag is changed on a day that has its own list). */

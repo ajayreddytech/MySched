@@ -20,6 +20,7 @@ import {
   saveDayChanges,
   saveDayFull,
   saveDayExtras,
+  saveDayExtrasLabel,
   saveDayPriorities,
   clearDayPrioritiesFrom,
   loadDay,
@@ -41,6 +42,8 @@ import {
   ruleLabel,
   savedBoxIndex,
   setSegmentLabel,
+  isTodayBox,
+  cleanTag,
   mergeDayDoc,
   pickChange,
   scheduleVersionFor,
@@ -1327,14 +1330,13 @@ async function saveCheckedSchedule() {
   try {
     const uid = state.user.uid;
     for (const w of p.writes) {
-      // Applying a pasted schedule changes only the tasks: the priorities stay as they are.
+      // Applying a pasted schedule changes only the tasks. Day priorities are never written here.
       if (w.type === 'day') {
-        const priorities = await ownDayPriorities(w.date);
-        await saveDayFull(uid, w.date, w.items, priorities);
+        await saveDayFull(uid, w.date, w.items);
       } else {
+        // A new weekly version keeps the priorities that are in force from its start date.
         for (const dow of w.dows) {
-          const priorities = weekdayPriorities(dow, parseDateKey(w.from));
-          await saveWeekdayVersion(uid, dow, w.from, w.items, priorities);
+          await saveWeekdayVersion(uid, dow, w.from, w.items, weekdayPriorities(dow, parseDateKey(w.from)));
         }
       }
     }
@@ -1398,14 +1400,6 @@ function respeak() {
 const isStandardMode = (mode) => ['standard', 'saturday', 'sunday'].includes(mode);
 
 /** A date as it is now: its schedule and priorities, with its specific-day changes on top of its weekday. */
-/** The day's own priorities for a date, without the extras added from the "+" pop-up. */
-async function ownDayPriorities(date) {
-  const dayDoc = date === dateKey(state.viewDate) && state.dayDoc !== undefined
-    ? state.dayDoc
-    : await loadDay(state.user.uid, date);
-  return dayDoc?.priorities ?? basePriorities(parseDateKey(date));
-}
-
 async function currentDay(date) {
   const dayDoc = date === dateKey(state.viewDate) && state.dayDoc !== undefined
     ? state.dayDoc
@@ -1869,6 +1863,41 @@ function startTodayDrag(e, grip) {
     (lines) => { if (state.addPriorities) state.addPriorities.rows = lines; });
 }
 
+/* A click in a circle around a box's tag opens that tag only; it never ticks the item under it. */
+const TAG_CLICK_RADIUS = 22; // px beyond the tag's own edge
+let tagClickReplay = false;
+
+/** The box tag nearest to a point, if the point is inside its circle. */
+function boxTagNear(x, y) {
+  let best = null;
+  let bestDistance = Infinity;
+  app.querySelectorAll('.priorities-card .box-tag-btn').forEach((tag) => {
+    const r = tag.getBoundingClientRect();
+    const distance = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+    const reach = Math.max(r.width, r.height) / 2 + TAG_CLICK_RADIUS;
+    if (distance <= reach && distance < bestDistance) {
+      best = tag;
+      bestDistance = distance;
+    }
+  });
+  return best;
+}
+
+app.addEventListener('click', (e) => {
+  if (tagClickReplay || e.target.closest('.box-tag-btn')) return;
+  const tag = boxTagNear(e.clientX, e.clientY);
+  if (!tag) return;
+  // Stop the click here, so the checkbox row under the tag is not toggled, then replay it on the tag alone.
+  e.preventDefault();
+  e.stopPropagation();
+  tagClickReplay = true;
+  try {
+    tag.click();
+  } finally {
+    tagClickReplay = false;
+  }
+}, true);
+
 app.addEventListener('pointerdown', (e) => {
   const todayGrip = e.target.closest('.today-rows [data-grip]');
   if (todayGrip) return startTodayDrag(e, todayGrip);
@@ -1960,7 +1989,10 @@ async function saveBoxTag(k, label) {
   try {
     // The box is found by its content in the saved text, because the shown text can move boxes (the "+" extras).
     const shown = resolveDay(baseFor(date), state.dayDoc, basePriorities(date)).priorities;
-    if (state.dayDoc?.priorities !== undefined) {
+    if (isTodayBox(shown, k)) {
+      // The "+" box has no line of its own in the saved text, so its tag is kept on this date.
+      await saveDayExtrasLabel(state.user.uid, key, cleanTag(label));
+    } else if (state.dayDoc?.priorities !== undefined) {
       const at = savedBoxIndex(shown, state.dayDoc.priorities, k);
       if (at < 0) toast("This box's tag can't be saved.");
       else await saveDayPriorities(state.user.uid, key, setSegmentLabel(state.dayDoc.priorities, at, label));

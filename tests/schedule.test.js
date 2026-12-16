@@ -139,3 +139,16 @@ test('a line of dashes in the priorities is a separator line where it is written
   assert.equal(pickPriorities('Finish report; ---; Call Sam\n----\nGym'), '• Finish Report\n---\n• Call Sam\n---\n• Gym');
   assert.equal(pickPriorities('---'), '---');
 });
+
+test('the "+" extras box takes its saved tag, and shows "Today" by default', () => {
+  const tagged = resolveDay(standard, { mode: 'patch', changes: [], extras: '• Call Sam', extrasLabel: 'urgent' }, '• Gym');
+  assert.match(tagged.priorities, /^• Gym\n---Urgent\n\+\+\+today\n• Call Sam\n---$/);
+  const untagged = resolveDay(standard, { mode: 'patch', changes: [], extras: '• Call Sam' }, '• Gym');
+  assert.match(untagged.priorities, /^• Gym\n---\n\+\+\+today\n• Call Sam\n---$/);
+});
+
+test('saving a day keeps the tag of its "+" box', () => {
+  const existing = { mode: 'patch', changes: [], extras: '• Call Sam', extrasLabel: 'Urgent' };
+  const merged = mergeDayDoc(existing, 'day-patch', [{ op: 'set', start: '09:00', end: '10:30', title: 'New', description: '' }]);
+  assert.equal(merged.extrasLabel, 'Urgent');
+});
