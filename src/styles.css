@@ -1223,8 +1223,8 @@ fieldset.apply legend { padding: 0 6px; font-weight: 700; color: var(--mint); }
   .panel { padding: 14px; }
   /* Phones: time column, thin spine, and a fixed-width task box that shrinks only on very small screens. */
   .timeline { width: 100%; }
-  .slot { grid-template-columns: 74px 18px minmax(0, 1fr); }
-  .time { padding-right: 6px; }
+  .slot { grid-template-columns: 66px 16px minmax(0, 1fr); }
+  .time { padding-right: 4px; }
   .time .from { font-size: 0.92rem; }
   .time .to { font-size: 0.78rem; }
   /* Each time takes exactly two lines: the start, then "to end". Overnight slots (ending "next day") keep their own wrapping. */

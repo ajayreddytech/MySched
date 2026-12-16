@@ -131,11 +131,19 @@ export const TODAY_MARK = '+++today';
  */
 export function placeExtras(own, extras, label = '') {
   const at = own.indexOf(EXTRAS_MARK);
-  const before = (at >= 0 ? own.slice(0, at) : own).filter((l) => l !== EXTRAS_MARK);
+  let before = (at >= 0 ? own.slice(0, at) : own).filter((l) => l !== EXTRAS_MARK);
   const after = at >= 0 ? own.slice(at + 1).filter((l) => l !== EXTRAS_MARK) : [];
   if (!extras.length) return [...before, ...after];
+  // The box after the "+" box keeps the tag of the separator line just before the marker. That line moves to
+  // after the "+" box, so the tag shows on the box it belongs to (and saving that tag writes to the same line).
+  let closing = PRIORITY_RULE;
+  const lastRule = before.findLastIndex((l) => isRule(l));
+  if (lastRule >= 0 && after.length && !isRule(after[0])) {
+    closing = before[lastRule];
+    before = before.map((l, i) => (i === lastRule ? PRIORITY_RULE : l));
+  }
   const tag = cleanTag(label);
-  return [...before, tag ? `${PRIORITY_RULE}${tag}` : PRIORITY_RULE, TODAY_MARK, ...extras, PRIORITY_RULE, ...after];
+  return [...before, tag ? `${PRIORITY_RULE}${tag}` : PRIORITY_RULE, TODAY_MARK, ...extras, closing, ...after];
 }
 
 /** True when box k of the displayed text is the "+" extras box. */
